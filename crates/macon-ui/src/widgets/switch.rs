@@ -1,7 +1,7 @@
-//! `Switch` (experimental, U-FORMS): công tắc bật/tắt có nhãn.
+//! `Switch` (experimental, U-FORMS): an on/off switch with a label.
 //!
-//! App giữ trạng thái: widget hiện [`Switch::is_on`] và phát `on_toggle` khi nhấp hoặc nhấn Space (Enter không làm gì, như
-//! [`checkbox`](crate::widgets::checkbox)); app đổi trạng thái trong `update`.
+//! The app keeps the state: the widget shows [`Switch::is_on`] and emits `on_toggle` on click or Space (Enter does
+//! nothing, as with [`checkbox`](crate::widgets::checkbox)); the app changes the state in `update`.
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -16,25 +16,28 @@
 //! let view: Element<Msg> = Element::switch(Switch::new("Wi-Fi", wifi, Msg::ToggleWifi)).with_key("wifi");
 //! ```
 //!
-//! Dùng `Switch` cho thứ có hiệu lực ngay, `Checkbox` cho lựa chọn được gửi cùng biểu mẫu. Nhãn một dòng, không xuống dòng. Vùng
-//! bấm là cả node, kể cả phần trống bên phải nhãn khi nó bị kéo giãn.
+//! Use `Switch` for things that take effect immediately, `Checkbox` for choices submitted with a form. The label is
+//! one line, no wrapping. The hit area is the whole node, including the empty space right of the label when it is
+//! stretched.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! Rãnh bo tròn rộng `2 × controls.icon_size`, cao `controls.icon_size`, ở mép trái của vùng nội dung; núm tròn nằm bên trái khi
-//! tắt, bên phải khi bật, nên hai trạng thái khác nhau về hình, không chỉ về màu. Núm nhảy ngay sang bên kia, không có hoạt hình.
+//! A rounded track `2 × controls.icon_size` wide, `controls.icon_size` tall, at the left edge of the content area; a
+//! round knob sits on the left when off, on the right when on, so the two states differ in shape, not only in color.
+//! The knob jumps straight to the other side, with no animation.
 //!
-//! | Phần | Nền thường | Nền `Primary` | Nền `Selection` |
+//! | Part | Normal background | `Primary` background | `Selection` background |
 //! |---|---|---|---|
-//! | tắt: rãnh / viền | `surface` / `outline` | không / `on_primary` | không / `on_surface` |
-//! | tắt: núm | `text_secondary` | `on_primary` | `on_surface` |
-//! | bật: rãnh | `primary` | `on_primary` | `primary` |
-//! | bật: núm | `on_primary` | `primary` | `on_primary` |
+//! | off: track / border | `surface` / `outline` | none / `on_primary` | none / `on_surface` |
+//! | off: knob | `text_secondary` | `on_primary` | `on_surface` |
+//! | on: track | `primary` | `on_primary` | `primary` |
+//! | on: knob | `on_primary` | `primary` | `on_primary` |
 //!
-//! Núm khi tắt không dùng `outline` như viền: theme tối, đang hover, `outline` chỉ còn 2,8:1 so với rãnh.
+//! The off knob does not use `outline` like the border: in the dark theme, while hovered, `outline` is only 2.8:1
+//! against the track.
 //!
-//! Hover và nhấn phủ một lớp trạng thái lên rãnh, dưới núm; vô hiệu thì mọi màu mờ đi và không có lớp đó. `Element::color` đổi màu
-//! nhãn; `surface`, `border`, `radius` và `tone` không có tác dụng.
+//! Hover and press overlay a state layer on the track, under the knob; when disabled all colors are dimmed and that
+//! layer is absent. `Element::color` changes the label color; `surface`, `border`, `radius` and `tone` have no effect.
 
 use super::checkbox::{colors, paint_label, state_layer};
 use crate::components::kinds::switch::{track_slot, track_width};
@@ -46,7 +49,7 @@ use crate::painter::{NodeCtx, Painter, has_area};
 pub use crate::components::kinds::switch::Switch;
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Công tắc bật/tắt có nhãn (xem [`crate::widgets::switch`]).
+    /// Experimental: An on/off switch with a label (see [`crate::widgets::switch`]).
     #[must_use]
     pub fn switch(s: Switch<Msg>) -> Self {
         Self::new(ElementKind::Switch(s))

@@ -14,11 +14,12 @@ use crate::id::WidgetId;
 use crate::keyboard::{FocusIndex, PendingFocus};
 use crate::runtime::UiRuntime;
 
-/// Experimental: Ngữ cảnh mà [`Ui`](crate::runtime::Ui) nhận ở `on_message`, `on_key` và `on_platform_event`: hẹn giờ, đánh thức
-/// từ luồng nền, thoát, vùng IME, focus, clipboard. Chỉ `UiApp` dựng được (trường riêng tư).
+/// Experimental: The context [`Ui`](crate::runtime::Ui) receives in `on_message`, `on_key` and `on_platform_event`:
+/// timers, waking from background threads, exit, IME area, focus, clipboard. Only `UiApp` can build it (private
+/// fields).
 ///
-/// Hẹn giờ tạo qua `UiCx` là hẹn giờ **của app**: đến hạn thì app nhận `PlatformEvent::Timer(id)` ở
-/// `on_platform_event`. Hẹn giờ nội bộ của UI (như nhận diện nhấp đúp ở U6) không bao giờ tới app.
+/// Timers created through `UiCx` are **the app's** timers: when due, the app receives `PlatformEvent::Timer(id)` in
+/// `on_platform_event`. Internal UI timers (such as U6's double-click detection) never reach the app.
 pub struct UiCx<'a> {
     pub(crate) host: &'a mut dyn UiHost,
     pub(crate) dirty: &'a mut bool,

@@ -5,34 +5,33 @@ use crate::icons::Icon;
 use crate::id::Key as TabKey;
 use crate::themes::ColorRole;
 
-/// Bề rộng tối thiểu mặc định của một tab (dp).
+/// Default minimum width of a tab (dp).
 pub(crate) const DEFAULT_MIN_WIDTH: f32 = 96.0;
-/// Bề rộng tối đa mặc định của một tab (dp).
+/// Default maximum width of a tab (dp).
 pub(crate) const DEFAULT_MAX_WIDTH: f32 = 220.0;
 
-/// Experimental: Huy hiệu trạng thái của một tab: hình biểu tượng, chữ ngắn tuỳ chọn và tên văn bản của trạng thái.
+/// Experimental: Status badge of a tab: an icon, optional short text and the text name of the status.
 ///
-/// Trạng thái không bao giờ chỉ là màu (WCAG 1.4.1): luôn có icon (app nên chọn các icon trạng thái khác nhau cho
-/// các trạng thái khác nhau). `label` là tên văn bản của trạng thái dùng cho khoá/kiểm thử/dự phòng: paint không
-/// đọc nó, và macon-ui chưa có tích hợp trợ năng (trình đọc màn hình) nên `label` chưa được công bố cho công nghệ
-/// hỗ trợ; spec `UI-TERM-WPS` hiện chưa có WP trợ năng.
-/// `color` phải là vai trò đạt tương phản trên `surface`/`surface_variant` (`Success`, `Warning`, `Error`,
-/// `Primary`, `OnSurface`, `TextSecondary`).
+/// Status is never color alone (WCAG 1.4.1): there is always an icon (the app should pick different status icons for
+/// different statuses). `label` is the text name of the status, for keys/testing/fallback: paint does not read it, and
+/// macon-ui has no accessibility (screen reader) integration yet, so `label` is not yet announced to assistive
+/// technology; spec `UI-TERM-WPS` currently has no accessibility WP. `color` must be a role that meets contrast on
+/// `surface`/`surface_variant` (`Success`, `Warning`, `Error`, `Primary`, `OnSurface`, `TextSecondary`).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StatusBadge {
-    /// Hình biểu tượng.
+    /// Icon.
     pub icon: Icon,
-    /// Chữ ngắn đi kèm, ví dụ `"!"`.
+    /// Accompanying short text, for example `"!"`.
     pub text: Option<String>,
-    /// Màu của icon và chữ.
+    /// Color of the icon and text.
     pub color: ColorRole,
-    /// Tên văn bản của trạng thái (khoá/kiểm thử/dự phòng; chưa được công bố cho trợ năng, xem [`StatusBadge`]).
+    /// Text name of the status (keys/testing/fallback; not yet announced to accessibility, see [`StatusBadge`]).
     pub label: String,
 }
 
 impl StatusBadge {
-    /// Experimental: Huy hiệu `icon` màu `color` có tên văn bản `label`, chưa có chữ ngắn.
+    /// Experimental: Badge `icon` in color `color` with text name `label`, no short text yet.
     pub fn new(icon: Icon, color: ColorRole, label: impl Into<String>) -> Self {
         Self {
             icon,
@@ -42,7 +41,7 @@ impl StatusBadge {
         }
     }
 
-    /// Experimental: Thêm chữ ngắn đi kèm icon.
+    /// Experimental: Adds short text accompanying the icon.
     #[must_use]
     pub fn text(mut self, text: impl Into<String>) -> Self {
         self.text = Some(text.into());
@@ -50,25 +49,25 @@ impl StatusBadge {
     }
 }
 
-/// Experimental: Một tab. `key` định danh tab ổn định qua các lần `view` (ADR 0017 H6) và là giá trị
-/// [`TabBar::selected`] so khớp; các tab của cùng một thanh phải có khoá khác nhau (trùng thì tab đầu thắng).
+/// Experimental: One tab. `key` identifies the tab stably across `view` runs (ADR 0017 H6) and is the value
+/// [`TabBar::selected`] matches against; tabs of the same bar must have different keys (on duplicates the first wins).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Tab<Msg> {
-    /// Khoá của tab.
+    /// Key of the tab.
     pub key: TabKey,
-    /// Nhãn hiển thị.
+    /// Displayed label.
     pub label: String,
-    /// Huy hiệu trạng thái.
+    /// Status badge.
     pub status: Option<StatusBadge>,
-    /// Thông điệp khi chọn tab.
+    /// Message when the tab is selected.
     pub on_select: Msg,
-    /// Thông điệp khi đóng tab; `None` là không đóng được.
+    /// Message when the tab is closed; `None` means it cannot be closed.
     pub on_close: Option<Msg>,
 }
 
 impl<Msg> Tab<Msg> {
-    /// Experimental: Tab không huy hiệu, không đóng được.
+    /// Experimental: A tab with no badge, not closable.
     pub fn new(key: impl Into<TabKey>, label: impl Into<String>, on_select: Msg) -> Self {
         Self {
             key: key.into(),
@@ -79,14 +78,14 @@ impl<Msg> Tab<Msg> {
         }
     }
 
-    /// Experimental: Đặt huy hiệu trạng thái.
+    /// Experimental: Sets the status badge.
     #[must_use]
     pub fn status(mut self, s: StatusBadge) -> Self {
         self.status = Some(s);
         self
     }
 
-    /// Experimental: Cho phép đóng, phát `on_close`.
+    /// Experimental: Allows closing, emits `on_close`.
     #[must_use]
     pub fn closable(mut self, on_close: Msg) -> Self {
         self.on_close = Some(on_close);
@@ -94,7 +93,8 @@ impl<Msg> Tab<Msg> {
     }
 }
 
-/// Experimental: Thanh tab. Dựng bằng [`TabBar::new`] rồi đưa vào [`Element::tab_bar`](crate::components::Element::tab_bar).
+/// Experimental: Tab bar. Build it with [`TabBar::new`] then pass it to
+/// [`Element::tab_bar`](crate::components::Element::tab_bar).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabBar<Msg> {
     pub(crate) tabs: Vec<Tab<Msg>>,
@@ -107,7 +107,7 @@ pub struct TabBar<Msg> {
 }
 
 impl<Msg> TabBar<Msg> {
-    /// Experimental: Thanh có `tabs`, chưa chọn tab nào, bề rộng tab 96 đến 220 dp.
+    /// Experimental: A bar with `tabs`, no tab selected, tab width 96 to 220 dp.
     pub fn new(tabs: Vec<Tab<Msg>>) -> Self {
         Self {
             tabs,
@@ -118,8 +118,8 @@ impl<Msg> TabBar<Msg> {
         }
     }
 
-    /// Experimental: Chọn tab có khoá `key` (khoá không khớp tab nào thì không tab nào được chọn). Tìm chỉ số
-    /// của tab ngay tại đây (O(số tab), một lần mỗi lần dựng); mọi lần đọc sau là O(1).
+    /// Experimental: Selects the tab with key `key` (if the key matches no tab, no tab is selected). Finds the tab's
+    /// index right here (O(number of tabs), once per build); every later read is O(1).
     #[must_use]
     pub fn selected(mut self, key: impl Into<TabKey>) -> Self {
         let key = key.into();
@@ -128,9 +128,9 @@ impl<Msg> TabBar<Msg> {
         self
     }
 
-    /// Experimental: Đặt khoảng bề rộng của một tab (dp). Giá trị không hợp lệ (không hữu hạn, không dương)
-    /// dùng mặc định; `min` được nâng lên tối thiểu `controls.min_target` và `max` không nhỏ hơn `min` khi
-    /// tính hình học.
+    /// Experimental: Sets the width range of a tab (dp). Invalid values (non-finite, non-positive) use the default;
+    /// `min` is raised to at least `controls.min_target` and `max` is not smaller than `min` when computing the
+    /// geometry.
     #[must_use]
     pub fn tab_width(mut self, min: f32, max: f32) -> Self {
         self.min_width = min;
@@ -138,21 +138,21 @@ impl<Msg> TabBar<Msg> {
         self
     }
 
-    /// Experimental: Các tab theo thứ tự.
+    /// Experimental: The tabs in order.
     pub fn tabs(&self) -> &[Tab<Msg>] {
         &self.tabs
     }
 
-    /// Experimental: Khoá của tab được chọn, nếu có: `None` khi chưa gọi [`TabBar::selected`] **và** khi khoá đã
-    /// chọn không khớp tab nào (cùng điều kiện với [`TabBar::selected_index`]). O(1).
+    /// Experimental: Key of the selected tab, if any: `None` when [`TabBar::selected`] has not been called **and** when
+    /// the selected key matches no tab (same condition as [`TabBar::selected_index`]). O(1).
     pub fn selected_key(&self) -> Option<&TabKey> {
         self.selected_index
             .and_then(|i| self.tabs.get(i))
             .map(|t| &t.key)
     }
 
-    /// Experimental: Chỉ số của tab được chọn (tab đầu có khoá khớp), `None` nếu không có. O(1): đã tính ở
-    /// [`TabBar::selected`].
+    /// Experimental: Index of the selected tab (the first tab with a matching key), `None` if there is none. O(1):
+    /// already computed in [`TabBar::selected`].
     pub fn selected_index(&self) -> Option<usize> {
         self.selected_index
     }

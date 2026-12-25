@@ -1,10 +1,12 @@
-//! Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
+//! Paints the background and border of containers (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) and of a `Label`
+//! with a background.
 //!
-//! Panel do `Element::panel` đặt sẵn nền `surface`; các vùng chứa khác trong suốt cho tới khi có
-//! `.surface(..)` hoặc `.border(..)`.
+//! A panel from `Element::panel` comes with a `surface` background; other containers are transparent until given
+//! `.surface(..)` or `.border(..)`.
 //!
-//! Vô hiệu (`disabled`): nền và viền nhân alpha `state_layers.disabled` như chữ (xem `Painter::fade`); vai trò
-//! nền trả về cho các con vẫn là vai trò gốc nên màu chữ của con không đổi theo.
+//! Disabled (`disabled`): background and border have alpha multiplied by `state_layers.disabled` like text (see
+//! `Painter::fade`); the background role returned to children is still the original role so children's text color does
+//! not change with it.
 
 use crate::components::SurfaceRole;
 use crate::engine::display_list::RectPrimitive;

@@ -14,31 +14,31 @@ use crate::engine::text::TextStyle;
 use crate::layout_types::sane;
 use crate::themes::Theme;
 
-/// Experimental: Đầu vào của painter. Chỉ đọc; xem hợp đồng "painter không được gọi mỗi khung" ở tài liệu
-/// module [`canvas`](crate::widgets::canvas).
+/// Experimental: Input of the painter. Read-only; see the "painter is not called every frame" contract in the
+/// [`canvas`](crate::widgets::canvas) module documentation.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct CanvasPaint<'a> {
-    /// Hình chữ nhật của canvas, toạ độ dp **tuyệt đối** trong cửa sổ, đã snap vào pixel vật lý. Painter
-    /// phát primitive trực tiếp theo toạ độ này.
+    /// The canvas rectangle, in **absolute** dp coordinates in the window, snapped to physical pixels. The painter
+    /// emits primitives directly in these coordinates.
     pub rect: Rect,
-    /// Pixel vật lý trên dp.
+    /// Physical pixels per dp.
     pub scale_factor: f32,
-    /// Theme hiện tại.
+    /// The current theme.
     pub theme: &'a Theme,
-    /// Canvas đang giữ focus.
+    /// The canvas holds focus.
     pub focused: bool,
-    /// Con trỏ đang ở trên canvas.
+    /// The pointer is over the canvas.
     pub hovered: bool,
-    /// Cửa sổ đang có focus.
+    /// The window has focus.
     pub window_focused: bool,
     /// Bản đo chữ của [`CanvasPaint::text_size`].
     pub(crate) meter: TextMeter<'a>,
 }
 
 impl CanvasPaint<'_> {
-    /// Experimental: Bề rộng và chiều cao (dp) của `text` khi dàn theo `style`, để căn giữa hay căn phải chữ mà painter
-    /// sắp vẽ bằng một `TextPrimitive` cùng `text` và `style`:
+    /// Experimental: Width and height (dp) of `text` when laid out with `style`, for centering or right-aligning text
+    /// that the painter is about to draw with a `TextPrimitive` having the same `text` and `style`:
     ///
     /// ```
     /// use macon_ui::components::TextRole;
@@ -59,13 +59,16 @@ impl CanvasPaint<'_> {
     /// });
     /// ```
     ///
-    /// - Cùng bản đo với layout của nhãn ([`UiHost::measure_text`](crate::app::UiHost::measure_text) của host), nên cùng chữ
-    ///   và kiểu chữ thì cùng số đo. `style.max_width` có tác dụng (chữ xuống dòng). Kết quả chưa snap vào pixel vật lý.
-    /// - Số đo không hợp lệ của host được làm sạch như của nhãn: NaN, vô cực và số âm thành 0, số quá lớn bị kẹp.
-    /// - Mỗi lời gọi là một lần đo, và chỉ khi painter chạy: khung dùng lại lệnh vẽ cũ không đo gì. Font đổi thì painter
-    ///   chạy lại (hàng K6 ở tài liệu module [`canvas`](crate::widgets::canvas)) nên số đo không bị cũ.
-    /// - Gọi [`paint`](crate::paint::paint) trực tiếp thì không có host: số đo là danh nghĩa
-    ///   ([`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) mặc định).
+    /// - Same measure as label layout (the host's [`UiHost::measure_text`](crate::app::UiHost::measure_text)), so the
+    ///   same text and type style give the same numbers. `style.max_width` has an effect (text wraps). The result is
+    ///   not yet snapped to physical pixels.
+    /// - Invalid numbers from the host are sanitized as for labels: NaN, infinity and negatives become 0, numbers that
+    ///   are too large are clamped.
+    /// - Each call is one measurement, and only while the painter runs: a frame that reuses old draw commands measures
+    ///   nothing. When the font changes the painter runs again (row K6 in the [`canvas`](crate::widgets::canvas) module
+    ///   documentation) so the numbers do not go stale.
+    /// - Calling [`paint`](crate::paint::paint) directly has no host: the numbers are nominal (the default
+    ///   [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure)).
     pub fn text_size(&self, text: &str, style: &TextStyle) -> Size {
         let size = (self.meter.measure)(text, style);
         Size::new(sane(size.width), sane(size.height))
@@ -87,82 +90,82 @@ impl fmt::Debug for TextMeter<'_> {
     }
 }
 
-/// Experimental: Sự kiện gửi tới bộ nhận của canvas. Toạ độ là cục bộ (gốc ở góc trên-trái của canvas).
+/// Experimental: Event sent to the canvas handler. Coordinates are local (origin at the canvas's top-left corner).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum CanvasEvent {
-    /// Con trỏ di chuyển (kể cả khi đang giữ capture và con trỏ đã ra ngoài canvas).
+    /// The pointer moved (including while holding capture with the pointer already outside the canvas).
     PointerMoved {
-        /// Vị trí cục bộ.
+        /// Local position.
         position: Point,
-        /// Phím bổ trợ đang giữ.
+        /// Modifier keys held.
         modifiers: Modifiers,
     },
-    /// Nhấn hoặc nhả nút chuột.
+    /// A mouse button was pressed or released.
     PointerButton {
-        /// Nút.
+        /// Button.
         button: PointerButton,
-        /// Nhấn hay nhả.
+        /// Press or release.
         state: ButtonState,
-        /// Vị trí cục bộ.
+        /// Local position.
         position: Point,
-        /// Số lần nhấn liên tiếp (1, 2, 3...).
+        /// Number of consecutive presses (1, 2, 3...).
         click_count: u8,
-        /// Phím bổ trợ đang giữ.
+        /// Modifier keys held.
         modifiers: Modifiers,
     },
-    /// Con trỏ rời canvas.
+    /// The pointer left the canvas.
     PointerLeft,
-    /// Canvas mất capture không do người dùng nhả (mất focus cửa sổ, widget bị gỡ, lần nhấn mới khi lần nhả trước
-    /// đã mất: phát trước lần nhấn đó, kể cả khi lần nhấn mới bắt lại chính canvas này).
+    /// The canvas lost capture without the user releasing (window lost focus, widget removed, a new press when the
+    /// previous release was lost: emitted before that press, even when the new press captures this same canvas again).
     CaptureLost,
-    /// Cuộn.
+    /// Scroll.
     Scroll {
-        /// Độ cuộn.
+        /// Scroll amount.
         delta: ScrollDelta,
-        /// Vị trí cục bộ.
+        /// Local position.
         position: Point,
-        /// Phím bổ trợ đang giữ.
+        /// Modifier keys held.
         modifiers: Modifiers,
     },
-    /// Phím. Lần nhấn chỉ tới canvas đang có focus; lần lặp và lần nhả đi theo đích của lần nhấn tương ứng, kể cả khi
-    /// focus đã đổi giữa chừng.
+    /// Key. A press only reaches the focused canvas; repeats and the release follow the target of the matching press,
+    /// even when focus has changed in between.
     Key {
-        /// Phím logic.
+        /// Logical key.
         key: Key,
-        /// Nhấn hay nhả.
+        /// Press or release.
         state: ButtonState,
-        /// Do giữ phím lặp lại.
+        /// Caused by key repeat while held.
         repeat: bool,
-        /// Phím bổ trợ đang giữ.
+        /// Modifier keys held.
         modifiers: Modifiers,
     },
-    /// Văn bản đã gõ hoặc IME commit. Văn bản độc lập (dán, IME chốt chữ) chỉ tới canvas đang có focus; chữ đi kèm
-    /// một lần nhấn đi theo đích của lần nhấn đó.
+    /// Typed text or an IME commit. Standalone text (paste, IME commit) only reaches the focused canvas; text that
+    /// accompanies a press follows the target of that press.
     Text(String),
-    /// Văn bản IME đang soạn (chỉ khi canvas có focus); `text` rỗng là hết soạn.
+    /// Text the IME is composing (only when the canvas has focus); an empty `text` means composition ended.
     ImePreedit {
-        /// Văn bản đang soạn.
+        /// Text being composed.
         text: String,
-        /// Khoảng byte của con trỏ trong `text`.
+        /// Byte range of the cursor within `text`.
         cursor: Option<(usize, usize)>,
     },
-    /// IME bật (chỉ khi canvas có focus).
+    /// IME enabled (only when the canvas has focus).
     ImeEnabled,
-    /// IME tắt (chỉ khi canvas có focus).
+    /// IME disabled (only when the canvas has focus).
     ImeDisabled,
-    /// Canvas nhận focus.
+    /// The canvas received focus.
     FocusGained,
-    /// Canvas mất focus.
+    /// The canvas lost focus.
     FocusLost,
-    /// Cửa sổ nhận hoặc mất focus (chỉ tới canvas đang có focus).
+    /// The window gained or lost focus (only reaches the focused canvas).
     WindowFocus(bool),
-    /// Cỡ do layout cấp cho canvas khác lần trước (phát ở lần đầu thấy canvas và mỗi khi cỡ hoặc
-    /// `scale_factor` đổi).
+    /// The size layout gave the canvas differs from last time (emitted the first time the canvas is seen and whenever
+    /// the size or `scale_factor` changes).
     Resized {
-        /// Kích thước mới (dp).
+        /// New size (dp).
         size: Size,
-        /// Pixel vật lý trên dp.
+        /// Physical pixels per dp.
         scale_factor: f32,
     },
 }
@@ -186,13 +189,15 @@ impl fmt::Debug for PaintFn {
     }
 }
 
-/// Experimental: Mô tả một canvas (painter, bộ nhận sự kiện, focus, phím giữ, con trỏ, vùng IME). Dựng bằng
-/// [`Canvas::new`] rồi đưa vào [`Element::canvas`](crate::components::Element::canvas). Xem tài liệu module [`canvas`](crate::widgets::canvas) về hợp đồng của painter và đường đi
-/// của sự kiện.
+/// Experimental: Describes a canvas (painter, event handler, focus, kept keys, cursor, IME area). Build it with
+/// [`Canvas::new`] then pass it to [`Element::canvas`](crate::components::Element::canvas). See the
+/// [`canvas`](crate::widgets::canvas) module documentation for the painter contract and the event path.
 ///
-/// `focusable`, `key_capture` và `cursor` ở đây là mặc định **của canvas**; builder cùng tên ở cấp phần tử
-/// ([`Element::focusable`](crate::components::Element::focusable), [`Element::key_capture`](crate::components::Element::key_capture), [`Element::cursor_icon`](crate::components::Element::cursor_icon)) vẫn dùng được: `focusable` và
-/// `cursor_icon` đặt ở phần tử thì thắng, còn `key_capture` của hai nơi được **hợp** lại.
+/// `focusable`, `key_capture` and `cursor` here are the **canvas's** defaults; the element-level builders of the same
+/// name ([`Element::focusable`](crate::components::Element::focusable),
+/// [`Element::key_capture`](crate::components::Element::key_capture),
+/// [`Element::cursor_icon`](crate::components::Element::cursor_icon)) still work: `focusable` and `cursor_icon` set on
+/// the element win, while the `key_capture` of both places is **unioned**.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Canvas<Msg> {
     pub(crate) painter: PaintFn,
@@ -208,8 +213,8 @@ pub struct Canvas<Msg> {
 }
 
 impl<Msg> Canvas<Msg> {
-    /// Experimental: Canvas với `painter`. Painter phải là hàm thuần (H8) và **không** được gọi mỗi khung: xem
-    /// tài liệu module [`canvas`](crate::widgets::canvas).
+    /// Experimental: Canvas with `painter`. The painter must be a pure function (H8) and is **not** called every frame:
+    /// see the [`canvas`](crate::widgets::canvas) module documentation.
     pub fn new(painter: impl Fn(&CanvasPaint<'_>) -> DisplayList + Send + Sync + 'static) -> Self {
         Self {
             painter: PaintFn(Arc::new(painter)),
@@ -222,8 +227,8 @@ impl<Msg> Canvas<Msg> {
         }
     }
 
-    /// Experimental: Bộ nhận sự kiện; trả `Some(msg)` để phát thông điệp tới `Ui::on_message`. Có bộ nhận thì
-    /// canvas nhận focus theo mặc định (xem [`Canvas::focusable`]).
+    /// Experimental: Event handler; return `Some(msg)` to emit a message to `Ui::on_message`. With a handler the canvas
+    /// takes focus by default (see [`Canvas::focusable`]).
     #[must_use]
     pub fn on_event(
         mut self,
@@ -233,42 +238,42 @@ impl<Msg> Canvas<Msg> {
         self
     }
 
-    /// Experimental: Cho phép hay không canvas nhận focus (Tab, bấm chuột). Mặc định `true` khi có
-    /// [`Canvas::on_event`], ngược lại `false`.
+    /// Experimental: Whether the canvas may take focus (Tab, mouse click). Defaults to `true` when there is
+    /// [`Canvas::on_event`], otherwise `false`.
     #[must_use]
     pub fn focusable(mut self, yes: bool) -> Self {
         self.focusable = Some(yes);
         self
     }
 
-    /// Experimental: Nhóm phím điều hướng canvas giữ cho mình khi đang focus (mặc định [`KeyCapture::NONE`];
-    /// terminal: [`KeyCapture::ALL`], để Tab, Escape, mũi tên... tới chương trình chạy trong nó). Phím tắt cấp
-    /// app và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) vẫn chạy trước, nên người dùng không bị nhốt.
+    /// Experimental: The navigation key groups the canvas keeps for itself while focused (default [`KeyCapture::NONE`];
+    /// terminal: [`KeyCapture::ALL`], so that Tab, Escape, arrows... reach the program running inside). App-level
+    /// shortcuts and the focus-escape chord (default `Ctrl+Shift+F6`) still run first, so the user is not trapped.
     #[must_use]
     pub fn key_capture(mut self, k: KeyCapture) -> Self {
         self.key_capture = k;
         self
     }
 
-    /// Experimental: Vùng con trỏ nhập, toạ độ **cục bộ**. UI đổi sang toạ độ tuyệt đối và báo cho IME khi
-    /// canvas có focus và giá trị đổi.
+    /// Experimental: Text cursor area, in **local** coordinates. The UI converts it to absolute coordinates and reports
+    /// it to the IME when the canvas has focus and the value changes.
     #[must_use]
     pub fn ime_cursor_area(mut self, local: Rect) -> Self {
         self.ime_area = Some(local);
         self
     }
 
-    /// Experimental: Hình con trỏ khi con trỏ ở trên canvas (terminal: `CursorIcon::Text`). Hình khác mặc định
-    /// cũng làm canvas không có bộ nhận thành đích của con trỏ (hover).
+    /// Experimental: Cursor shape while the pointer is over the canvas (terminal: `CursorIcon::Text`). A non-default
+    /// shape also makes a canvas without a handler a pointer (hover) target.
     #[must_use]
     pub fn cursor(mut self, c: CursorIcon) -> Self {
         self.cursor = c;
         self
     }
 
-    /// Experimental: Khoá vẽ lại (mặc định 0). Painter chạy lại khi khoá khác lần chạy gần nhất; đây là cách
-    /// **duy nhất** để app ép painter chạy lại. Đặt khoá theo mọi thứ painter đọc từ trạng thái app (ví dụ
-    /// `hash(grid_generation, cursor_on)`).
+    /// Experimental: Repaint key (default 0). The painter runs again when the key differs from the last run; this is
+    /// the **only** way for the app to force the painter to run again. Set the key from everything the painter reads
+    /// from app state (for example `hash(grid_generation, cursor_on)`).
     #[must_use]
     pub fn paint_key(mut self, key: u64) -> Self {
         self.paint_key = key;

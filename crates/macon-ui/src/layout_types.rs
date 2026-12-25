@@ -11,26 +11,27 @@ use crate::engine::geometry::{Point, Rect, Size};
 // Kiểu layout dùng chung (thuật toán thật ở U3)
 // ---------------------------------------------------------------------------------------------
 
-/// Experimental: Kích thước của một widget theo một trục.
+/// Experimental: Size of a widget along one axis.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Length {
-    /// Vừa nội dung (kích thước nội tại cộng padding).
+    /// Fits the content (intrinsic size plus padding).
     Hug,
-    /// Cố định (dp).
+    /// Fixed (dp).
     Fixed(f32),
-    /// Chiếm phần còn lại của cha, theo trọng số (≥ 0; trọng số không hợp lệ được U3 coi là 0).
+    /// Takes the parent's remaining space, by weight (≥ 0; U3 treats an invalid weight as 0).
     Fill(f32),
 }
 
-/// Experimental: Trục mà các ô của [`SplitPane`](crate::widgets::split::SplitPane) và hai ô của một chia trong
-/// [`DockSpec`](crate::widgets::dock::DockSpec) xếp theo. Đường dẫn công khai: `widgets::split` và `widgets::dock`.
+/// Experimental: The axis along which the panes of a [`SplitPane`](crate::widgets::split::SplitPane) and the two panes
+/// of a split in a [`DockSpec`](crate::widgets::dock::DockSpec) are arranged. Public paths: `widgets::split` and
+/// `widgets::dock`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SplitAxis {
-    /// Experimental: Ô xếp ngang (các cột); vạch dọc, kéo trái phải.
+    /// Experimental: Panes side by side (columns); vertical divider, dragged left and right.
     Row,
-    /// Experimental: Ô xếp dọc (các hàng); vạch ngang, kéo lên xuống.
+    /// Experimental: Panes stacked (rows); horizontal divider, dragged up and down.
     Column,
 }
 
@@ -60,35 +61,35 @@ impl SplitAxis {
     }
 }
 
-/// Experimental: Khoảng đệm bốn cạnh (dp).
+/// Experimental: Four-sided padding (dp).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub struct Insets {
-    /// Cạnh trên.
+    /// Top side.
     pub top: f32,
-    /// Cạnh phải.
+    /// Right side.
     pub right: f32,
-    /// Cạnh dưới.
+    /// Bottom side.
     pub bottom: f32,
-    /// Cạnh trái.
+    /// Left side.
     pub left: f32,
 }
 
 impl Insets {
-    /// Experimental: Không đệm.
+    /// Experimental: No padding.
     pub const ZERO: Self = Self::all(0.0);
 
-    /// Experimental: Cùng một giá trị cả bốn cạnh.
+    /// Experimental: The same value on all four sides.
     pub const fn all(v: f32) -> Self {
         Self::new(v, v, v, v)
     }
 
-    /// Experimental: `h` cho trái và phải, `v` cho trên và dưới.
+    /// Experimental: `h` for left and right, `v` for top and bottom.
     pub const fn symmetric(h: f32, v: f32) -> Self {
         Self::new(v, h, v, h)
     }
 
-    /// Experimental: Theo thứ tự trên, phải, dưới, trái (như CSS).
+    /// Experimental: In the order top, right, bottom, left (like CSS).
     pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
         Self {
             top,
@@ -109,57 +110,58 @@ impl Insets {
     }
 }
 
-/// Experimental: Căn con theo trục phụ (ngang, khi trục chính là dọc).
+/// Experimental: Alignment of children on the cross axis (horizontal, when the main axis is vertical).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Align {
-    /// Về đầu trục.
+    /// Toward the start of the axis.
     #[default]
     Start,
-    /// Giữa.
+    /// Center.
     Center,
-    /// Về cuối trục.
+    /// Toward the end of the axis.
     End,
-    /// Giãn hết bề rộng của cha.
+    /// Stretches to the parent's full width.
     Stretch,
 }
 
-/// Experimental: Phân bố con theo trục chính.
+/// Experimental: Distribution of children along the main axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Justify {
-    /// Dồn về đầu.
+    /// Packed at the start.
     #[default]
     Start,
-    /// Dồn về giữa.
+    /// Packed in the middle.
     Center,
-    /// Dồn về cuối.
+    /// Packed at the end.
     End,
-    /// Chia đều khoảng trống giữa các con.
+    /// Free space divided evenly between the children.
     SpaceBetween,
 }
 
-/// Experimental: Thuộc tính layout của một phần tử (nằm ở cấp [`Element`](crate::components::Element), đặt bằng builder).
+/// Experimental: Layout properties of an element (held at the [`Element`](crate::components::Element) level, set with
+/// builders).
 ///
-/// Mặc định: `Hug`, `Hug`, `min = 0x0`, `max = ∞x∞`, không padding, `gap = 0`, `Start`, `Start`.
+/// Defaults: `Hug`, `Hug`, `min = 0x0`, `max = ∞x∞`, no padding, `gap = 0`, `Start`, `Start`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct LayoutProps {
-    /// Kích thước theo chiều ngang.
+    /// Horizontal size.
     pub width: Length,
-    /// Kích thước theo chiều dọc.
+    /// Vertical size.
     pub height: Length,
-    /// Kích thước tối thiểu (dp).
+    /// Minimum size (dp).
     pub min: Size,
-    /// Kích thước tối đa (dp); `∞` là không giới hạn.
+    /// Maximum size (dp); `∞` is unlimited.
     pub max: Size,
-    /// Khoảng đệm giữa mép phần tử và vùng nội dung.
+    /// Padding between the element edge and the content area.
     pub padding: Insets,
-    /// Khoảng cách giữa các con (dp).
+    /// Spacing between children (dp).
     pub gap: f32,
-    /// Căn con theo trục phụ.
+    /// Alignment of children on the cross axis.
     pub align: Align,
-    /// Phân bố con theo trục chính.
+    /// Distribution of children along the main axis.
     pub justify: Justify,
 }
 
@@ -178,10 +180,10 @@ impl Default for LayoutProps {
     }
 }
 
-/// Experimental: Trần (dp) của mọi chiều dài, khoảng đệm, khoảng cách và viewport mà [`layout`](crate::layouts::layout) dùng.
-/// Giá trị lớn hơn bị kẹp xuống trần này (viewport lớn hơn bị từ chối), nên cộng dồn độ dài/toạ độ của
-/// cây không bao giờ tràn thành vô cực; `layout` không bao giờ phát ra rect không hữu hạn. 10 triệu dp
-/// lớn hơn mọi màn hình thật nhiều lần mà `f32` vẫn còn độ chính xác cỡ 1 dp.
+/// Experimental: Ceiling (dp) of every length, padding, spacing and viewport that [`layout`](crate::layouts::layout)
+/// uses. Larger values are clamped down to this ceiling (a larger viewport is rejected), so accumulating the
+/// lengths/coordinates of the tree never overflows to infinity; `layout` never emits a non-finite rect. 10 million dp
+/// is many times larger than any real screen while `f32` still has about 1 dp of precision.
 pub const MAX_DIMENSION: f32 = 1.0e7;
 
 /// Số hữu hạn trong `[0, MAX_DIMENSION]`; giá trị không hợp lệ (NaN, vô cực) thành 0, giá trị quá lớn

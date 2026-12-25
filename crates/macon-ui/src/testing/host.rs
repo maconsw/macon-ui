@@ -15,53 +15,58 @@ use crate::engine::text::TextStyle;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::widgets::text_input::CaretMetrics;
 
-/// Experimental: Cách clipboard giả của [`FakeHost`] áp một lệnh ghi đã nhận (`Ok`), để test mô phỏng hệ điều hành
-/// ([`FakeHost::set_clipboard_write`]). Engine không báo lỗi ghi của hệ điều hành, nên cả ba đều trả `Ok`.
+/// Experimental: How [`FakeHost`]'s fake clipboard applies an accepted (`Ok`) write, so tests can simulate the
+/// operating system ([`FakeHost::set_clipboard_write`]). The engine does not report OS write errors, so all three
+/// return `Ok`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum FakeClipboardWrite {
-    /// Ghi đúng từng byte (mặc định).
+    /// Writes every byte exactly (default).
     #[default]
     Store,
-    /// Hệ điều hành từ chối mà không báo: nội dung cũ giữ nguyên, đọc lại thấy nội dung cũ. Nội dung cũ đúng bằng chuỗi
-    /// đã ghi thì đọc lại vẫn khớp (cắt vẫn xoá, chữ vẫn có trong clipboard): đọc lại xác nhận nội dung lúc đọc.
+    /// The operating system refuses without saying: old content is kept, a read back sees the old content. If the old
+    /// content equals the written string, the read back still matches (cut still deletes, the text is still in the
+    /// clipboard): read back confirms the content at read time.
     Ignore,
-    /// Hệ điều hành chuẩn hoá xuống dòng: mỗi `\n` được lưu thành `\r\n`.
+    /// The operating system normalizes line breaks: each `\n` is stored as `\r\n`.
     CrLf,
 }
 
-/// Experimental: Một hẹn giờ đã đến hạn khi [`FakeHost::advance`] chạy.
+/// Experimental: A timer that came due when [`FakeHost::advance`] ran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FiredTimer {
-    /// Hẹn tạo bằng `set_timer_after`: app nhận `PlatformEvent::Timer(id)`.
+    /// A timer created with `set_timer_after`: the app receives `PlatformEvent::Timer(id)`.
     Notify(TimerId),
-    /// Hẹn tạo bằng `request_redraw_after`: app nhận `PlatformEvent::RedrawRequested`.
+    /// A timer created with `request_redraw_after`: the app receives `PlatformEvent::RedrawRequested`.
     Redraw(TimerId),
 }
 
-/// Experimental: Môi trường giả của UI. Đo chữ bằng một [`TextMeasure`] (mặc định
-/// [`FixedAdvanceMeasure`]), thời gian ảo chỉ tiến khi gọi [`FakeHost::advance`], ghi lại các lệnh UI đã
-/// gửi (vẽ, con trỏ, vùng IME, yêu cầu vẽ lại, thoát, chế độ vẽ).
+/// Experimental: A fake UI environment. Measures text with a [`TextMeasure`] (default
+/// [`FixedAdvanceMeasure`]), virtual time only advances when [`FakeHost::advance`] is called, records the commands the
+/// UI sent (draw, cursor, IME area, redraw requests, exit, redraw mode).
 ///
-/// Clipboard trong bộ nhớ (bắt đầu rỗng) theo luật của `Context` được ghim, để test được luật của ô nhập mà không chạm
-/// clipboard của hệ thống:
-/// - ghi ([`UiHost::set_clipboard_text`]): `Err(TooLarge)` quá `MAX_CLIPBOARD_TEXT_BYTES`; cửa sổ không focus thì lệnh bị bỏ
-///   mà vẫn `Ok`, như engine. Khác engine: ghi có hiệu lực ngay (engine áp sau sự kiện; lần ghi cuối thắng ở cả hai), và
-///   [`FakeHost::set_clipboard_available`]`(false)` cho `Err(Unavailable)` (host không có clipboard).
-///   [`FakeHost::set_clipboard_write`] mô phỏng hệ điều hành bỏ lệnh ghi mà không báo, hay chuẩn hoá xuống dòng;
-/// - đọc ([`UiHost::request_clipboard_text`]): chỉ được khi yêu cầu gửi trong lúc xử lý `Key` hay `PointerButton` mà
-///   [`FakeHost::begin_event`] đã báo, và cửa sổ có focus (theo `FocusChanged` cuối mà `begin_event` thấy); không thì
-///   `Err(NotAllowed)`. Rỗng: `Err(NotText)`; tắt: `Err(Unavailable)`. Thứ tự ưu tiên khi nhiều lỗi cùng đúng: `NotAllowed`
-///   (xét lúc xin), rồi `Unavailable`, `TooLarge`, `NotText` (xét lúc lấy câu trả lời): lần xin ngoài cử chỉ hay khi cửa sổ
-///   mất focus là `Err(NotAllowed)` cả khi clipboard tắt. Nhiều lần xin trong một sự kiện: một câu trả lời; xin
-///   trong lúc xử lý `ClipboardText`: bị bỏ. Câu trả lời lấy bằng [`FakeHost::take_clipboard_answer`];
-///   [`Harness`](crate::testing::Harness) giao nó ngay sau sự kiện đã xin, như engine.
+/// An in-memory clipboard (starting empty) following the pinned `Context` rules, so input field rules can be tested
+/// without touching the system clipboard:
+/// - write ([`UiHost::set_clipboard_text`]): `Err(TooLarge)` over `MAX_CLIPBOARD_TEXT_BYTES`; when the window is not
+///   focused the command is dropped yet still `Ok`, like the engine. Unlike the engine: a write takes effect
+///   immediately (the engine applies it after the event; the last write wins in both), and
+///   [`FakeHost::set_clipboard_available`]`(false)` gives `Err(Unavailable)` (a host with no clipboard).
+///   [`FakeHost::set_clipboard_write`] simulates the OS dropping a write without saying, or normalizing line breaks;
+/// - read ([`UiHost::request_clipboard_text`]): only allowed when the request is sent while handling a `Key` or
+///   `PointerButton` that [`FakeHost::begin_event`] announced, and the window has focus (per the last `FocusChanged`
+///   `begin_event` saw); otherwise
+///   `Err(NotAllowed)`. Empty: `Err(NotText)`; off: `Err(Unavailable)`. Priority when several errors apply:
+///   `NotAllowed` (judged at request time), then `Unavailable`, `TooLarge`, `NotText` (judged when the answer is
+///   taken): a request outside a gesture or with an unfocused window is `Err(NotAllowed)` even when the clipboard is
+///   off. Several requests in one event: one answer; a request
+///   while handling `ClipboardText`: dropped. The answer is taken with [`FakeHost::take_clipboard_answer`];
+///   [`Harness`](crate::testing::Harness) delivers it right after the requesting event, like the engine.
 ///
-/// `Debug` chỉ in độ dài của clipboard, không in nội dung.
+/// `Debug` prints only the clipboard's length, not its content.
 ///
-/// Mọi `TimerId` do cùng một `Scheduler` thật của engine cấp nên duy nhất trong một `FakeHost`. `proxy()`
-/// luôn `None` (engine không cho dựng `Proxy` từ ngoài).
+/// All `TimerId`s are issued by the same real engine `Scheduler` so they are unique within a `FakeHost`. `proxy()`
+/// is always `None` (the engine does not allow building a `Proxy` from outside).
 pub struct FakeHost {
     measure: Box<dyn TextMeasure>,
     caret: Option<Box<dyn CaretMetrics>>,
@@ -101,12 +106,12 @@ struct FakeClipboard {
 }
 
 impl FakeHost {
-    /// Experimental: Host giả với bản đo chữ mặc định ([`FixedAdvanceMeasure::default`]).
+    /// Experimental: A fake host with the default text measurer ([`FixedAdvanceMeasure::default`]).
     pub fn new() -> Self {
         Self::with_measure(FixedAdvanceMeasure::default())
     }
 
-    /// Experimental: Host giả với bản đo chữ tuỳ chọn.
+    /// Experimental: A fake host with a chosen text measurer.
     pub fn with_measure(m: impl TextMeasure + 'static) -> Self {
         Self {
             measure: Box::new(m),
@@ -134,10 +139,10 @@ impl FakeHost {
         self.bump_text_generation();
     }
 
-    /// Experimental: Đặt bản đo con trỏ mà host trả ở [`UiHost::caret_metrics`] (mặc định không có: `UiApp` đo bằng
-    /// [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên bản đo chữ của host). Đặt được bất kỳ lúc nào: thế
-    /// hệ chữ của host ([`UiHost::text_generation`]) tăng, nên `UiApp` không dùng lại bảng vị trí con trỏ đã đo bằng bản
-    /// đo cũ (Codex u8b-r6 #2) mà đo lại ở khung kế.
+    /// Experimental: Sets the caret measurer the host returns from [`UiHost::caret_metrics`] (none by default: `UiApp`
+    /// measures with [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) over the host's text measurer). Can be
+    /// set at any time: the host's text generation ([`UiHost::text_generation`]) increases, so `UiApp` does not reuse a
+    /// caret position table measured with the old measurer (Codex u8b-r6 #2) and re-measures at the next frame.
     pub fn set_caret_metrics(&mut self, metrics: impl CaretMetrics + 'static) {
         self.caret = Some(Box::new(metrics));
         self.bump_text_generation();
@@ -148,26 +153,26 @@ impl FakeHost {
         self.text_generation = self.text_generation.wrapping_add(1);
     }
 
-    /// Experimental: Thời điểm ảo hiện tại.
+    /// Experimental: The current virtual instant.
     pub fn now(&self) -> Instant {
         self.now
     }
 
-    /// Experimental: Tiến thời gian ảo thêm `by` và trả các hẹn đã đến hạn, theo hạn rồi thứ tự tạo (đã gỡ
-    /// khỏi hàng đợi). Nếu `now + by` tràn `Instant` thì thời gian ảo giữ nguyên.
+    /// Experimental: Advances virtual time by `by` and returns the timers that came due, by deadline then creation
+    /// order (removed from the queue). If `now + by` overflows `Instant`, virtual time is unchanged.
     pub fn advance(&mut self, by: Duration) -> Vec<FiredTimer> {
         let to = self.now.checked_add(by).unwrap_or(self.now);
         self.advance_to(to)
     }
 
-    /// Experimental: Hạn của hẹn giờ sớm nhất còn hiệu lực (`None` nếu không còn hẹn nào).
+    /// Experimental: The deadline of the earliest still-active timer (`None` if no timers remain).
     pub fn next_deadline(&mut self) -> Option<Instant> {
         self.scheduler.next_deadline()
     }
 
-    /// Experimental: Đưa thời gian ảo tới `to` (không bao giờ lùi: `to` cũ hơn `now` thì giữ `now`) và trả
-    /// các hẹn đã đến hạn như [`FakeHost::advance`]. [`Harness::advance`](crate::testing::Harness::advance)
-    /// dùng để bước tới từng hạn một.
+    /// Experimental: Moves virtual time to `to` (never backwards: if `to` is older than `now`, keeps `now`) and returns
+    /// the timers that came due, like [`FakeHost::advance`]. [`Harness::advance`](crate::testing::Harness::advance)
+    /// uses it to step to each deadline one at a time.
     pub fn advance_to(&mut self, to: Instant) -> Vec<FiredTimer> {
         self.now = self.now.max(to);
         self.scheduler
@@ -183,31 +188,31 @@ impl FakeHost {
             .collect()
     }
 
-    /// Experimental: Đã có `request_redraw` kể từ lần lấy trước chưa; lấy xong thì xoá cờ.
+    /// Experimental: Whether there was a `request_redraw` since the last take; taking clears the flag.
     pub fn take_redraw_request(&mut self) -> bool {
         std::mem::take(&mut self.redraw_requested)
     }
 
-    /// Experimental: `DisplayList` sẽ được áp dụng: lần `draw` gần nhất chưa lấy. Giống `Context::draw` của
-    /// engine, mỗi lần `draw` thay thế lần trước (gọi lần cuối thắng), nên nhiều lần `draw` trong cùng một
-    /// sự kiện chỉ còn lệnh cuối. Fake không giữ lịch sử các lần `draw` đã bị thay. Danh sách này chưa phải đã
-    /// present: xem [`FakeHost::end_event`].
+    /// Experimental: The `DisplayList` to be applied: the latest `draw` not yet taken. Like the engine's
+    /// `Context::draw`, each `draw` replaces the previous one (the last call wins), so of several `draw`s in the same
+    /// event only the last command remains. The fake keeps no history of replaced `draw`s. This list is not yet
+    /// presented: see [`FakeHost::end_event`].
     pub fn pending_draw(&self) -> Option<&DisplayList> {
         self.pending_draw.as_ref()
     }
 
-    /// Experimental: Lấy `DisplayList` đang chờ (xem [`FakeHost::pending_draw`]) và xoá nó, không xét loại
-    /// sự kiện. Đây chỉ là truy cập thô: engine thật không present mọi sự kiện, nên để mô phỏng present
-    /// hãy dùng [`FakeHost::end_event`].
+    /// Experimental: Takes the pending `DisplayList` (see [`FakeHost::pending_draw`]) and clears it, regardless of the
+    /// event kind. This is only raw access: the real engine does not present on every event, so to simulate presenting
+    /// use [`FakeHost::end_event`].
     pub fn take_draw(&mut self) -> Option<DisplayList> {
         self.pending_draw.take()
     }
 
-    /// Experimental: Mô phỏng ranh giới cuối một sự kiện của engine (`settle()` của engine): gọi sau khi
-    /// đã đưa `event` vào UI. Lệnh `draw` chỉ được present trong `RedrawRequested`: ở đó trả về
-    /// `DisplayList` được present (lần `draw` cuối). Ở sự kiện khác, engine không present mà hẹn một
-    /// `RedrawRequested`: danh sách bị bỏ, cờ của [`FakeHost::take_redraw_request`] được đặt và trả `None`.
-    /// Không có `draw` nào trong sự kiện thì trả `None` (engine giữ khung trước). Fake không mô phỏng
+    /// Experimental: Simulates the engine's end-of-event boundary (the engine's `settle()`): call after
+    /// feeding `event` into the UI. A `draw` command is only presented within `RedrawRequested`: there it returns
+    /// the presented `DisplayList` (the last `draw`). In other events, the engine does not present but schedules a
+    /// `RedrawRequested`: the list is discarded, the [`FakeHost::take_redraw_request`] flag is set and `None` returned.
+    /// With no `draw` in the event it returns `None` (the engine keeps the previous frame). The fake does not simulate
     /// `Context::clear`.
     pub fn end_event(&mut self, event: &PlatformEvent) -> Option<DisplayList> {
         self.clipboard.gesture = false;
@@ -221,47 +226,48 @@ impl FakeHost {
         }
     }
 
-    /// Experimental: Mọi lần gọi [`UiHost::set_ime_allowed`], theo thứ tự. Host giả chỉ ghi lại: nó không tự phát sự kiện
-    /// IME nào khi IME bị tắt.
+    /// Experimental: Every call to [`UiHost::set_ime_allowed`], in order. The fake host only records them: it does not
+    /// emit any IME event itself when IME is turned off.
     pub fn ime_allowed_calls(&self) -> &[bool] {
         &self.ime_allowed
     }
 
-    /// Experimental: Vùng IME đặt gần nhất.
+    /// Experimental: The most recently set IME area.
     pub fn ime_area(&self) -> Option<Rect> {
         self.ime_area
     }
 
-    /// Experimental: Hình con trỏ hiện tại (mặc định `CursorIcon::Default`).
+    /// Experimental: The current cursor shape (default `CursorIcon::Default`).
     pub fn cursor(&self) -> CursorIcon {
         self.cursor
     }
 
-    /// Experimental: UI đã gọi `exit` chưa.
+    /// Experimental: Whether the UI has called `exit`.
     pub fn exited(&self) -> bool {
         self.exited
     }
 
-    /// Experimental: Đặt giá trị của [`UiHost::system_theme`] (mặc định `None`). Không phát sự kiện nào.
+    /// Experimental: Sets the value of [`UiHost::system_theme`] (default `None`). Emits no event.
     pub fn set_system_theme(&mut self, theme: Option<SystemTheme>) {
         self.system_theme = theme;
     }
 
-    /// Experimental: Chế độ vẽ hiện tại (mặc định `RedrawMode::OnDemand`).
+    /// Experimental: The current redraw mode (default `RedrawMode::OnDemand`).
     pub fn redraw_mode(&self) -> RedrawMode {
         self.mode
     }
 
-    /// Experimental: Số hẹn giờ đang chờ.
+    /// Experimental: The number of pending timers.
     pub fn pending_timers(&self) -> usize {
         self.scheduler.len()
     }
 
-    /// Experimental: Mô phỏng đầu một sự kiện của engine: gọi **trước** khi đưa `event` vào UI (cặp với
-    /// [`FakeHost::end_event`]). Phần clipboard: `Key` và `PointerButton` là cử chỉ (đọc được tới `end_event`),
-    /// `ClipboardText` thì lần xin đọc bị bỏ, `FocusChanged` đặt focus của cửa sổ. Không gọi thì mọi lần đọc là
-    /// `Err(NotAllowed)`, như engine ngoài cử chỉ. Ngoài clipboard: `SystemThemeChanged` đặt giá trị của
-    /// [`UiHost::system_theme`], như engine. [`Harness`](crate::testing::Harness) gọi nó trước mỗi sự kiện.
+    /// Experimental: Simulates the start of an engine event: call **before** feeding `event` into the UI (pairs with
+    /// [`FakeHost::end_event`]). Clipboard part: `Key` and `PointerButton` are gestures (reads allowed until
+    /// `end_event`), for `ClipboardText` a read request is dropped, `FocusChanged` sets the window focus. Without the
+    /// call every read is `Err(NotAllowed)`, like the engine outside a gesture. Outside clipboard: `SystemThemeChanged`
+    /// sets the value of [`UiHost::system_theme`], like the engine. [`Harness`](crate::testing::Harness) calls it
+    /// before every event.
     pub fn begin_event(&mut self, event: &PlatformEvent) {
         let clipboard = &mut self.clipboard;
         clipboard.gesture = matches!(
@@ -277,11 +283,12 @@ impl FakeHost {
         }
     }
 
-    /// Experimental: Câu trả lời của lần xin đọc clipboard đang chờ (lấy xong thì xoá), tính từ clipboard **lúc này**;
-    /// `None` nếu không có lần xin nào. Engine giao nó bằng `PlatformEvent::ClipboardText` ngay sau sự kiện đã xin. Lỗi
-    /// theo thứ tự ưu tiên: `Err(NotAllowed)` nếu lần xin ở ngoài cử chỉ hay khi cửa sổ mất focus (cổng xét lúc xin), rồi
-    /// `Err(Unavailable)` nếu clipboard đang tắt ([`set_clipboard_available`](Self::set_clipboard_available)), rồi
-    /// `Err(TooLarge)` quá `MAX_CLIPBOARD_TEXT_BYTES`, rồi `Err(NotText)` khi rỗng.
+    /// Experimental: The answer to the pending clipboard read request (taking it clears it), computed from the
+    /// clipboard **now**; `None` if there is no request. The engine delivers it as `PlatformEvent::ClipboardText` right
+    /// after the requesting event. Errors in priority order: `Err(NotAllowed)` if the request was outside a gesture or
+    /// with an unfocused window (the gate judged at request time), then `Err(Unavailable)` if the clipboard is off
+    /// ([`set_clipboard_available`](Self::set_clipboard_available)), then `Err(TooLarge)` over
+    /// `MAX_CLIPBOARD_TEXT_BYTES`, then `Err(NotText)` when empty.
     pub fn take_clipboard_answer(&mut self) -> Option<Result<String, ClipboardError>> {
         let clipboard = &mut self.clipboard;
         let allowed = clipboard.read.take()?;
@@ -300,25 +307,26 @@ impl FakeHost {
         })
     }
 
-    /// Experimental: Nội dung clipboard trong bộ nhớ (`None` khi chưa có gì).
+    /// Experimental: The in-memory clipboard content (`None` when nothing yet).
     pub fn clipboard(&self) -> Option<&str> {
         self.clipboard.text.as_deref()
     }
 
-    /// Experimental: Đặt nội dung clipboard như một chương trình khác vừa chép (không qua cổng nào).
+    /// Experimental: Sets the clipboard content as if another program had just copied (passing no gate).
     pub fn put_clipboard(&mut self, text: impl Into<String>) {
         self.clipboard.text = Some(text.into());
     }
 
-    /// Experimental: `false`: host như không có clipboard (nội dung giữ nguyên): ghi `Err(Unavailable)`; đọc
-    /// `Err(Unavailable)` khi lần xin qua được cổng cử chỉ và focus, còn lần xin ngoài cử chỉ hay khi cửa sổ mất focus vẫn
-    /// `Err(NotAllowed)` (thứ tự ở [`take_clipboard_answer`](Self::take_clipboard_answer)). `true` (mặc định): bình thường.
+    /// Experimental: `false`: the host behaves as having no clipboard (content kept): writes `Err(Unavailable)`; reads
+    /// `Err(Unavailable)` when the request passes the gesture and focus gate, while a request outside a gesture or with
+    /// an unfocused window is still `Err(NotAllowed)` (order in
+    /// [`take_clipboard_answer`](Self::take_clipboard_answer)). `true` (default): normal.
     pub fn set_clipboard_available(&mut self, available: bool) {
         self.clipboard.unavailable = !available;
     }
 
-    /// Experimental: Cách áp các lệnh ghi đã nhận từ nay ([`FakeClipboardWrite`]; mặc định `Store`). Không đổi lỗi đồng
-    /// bộ (`Unavailable`, `TooLarge`) hay luật focus của lệnh ghi.
+    /// Experimental: How writes accepted from now on are applied ([`FakeClipboardWrite`]; default `Store`). Does not
+    /// change the synchronous errors (`Unavailable`, `TooLarge`) or the focus rule of writes.
     pub fn set_clipboard_write(&mut self, mode: FakeClipboardWrite) {
         self.clipboard.write = mode;
     }

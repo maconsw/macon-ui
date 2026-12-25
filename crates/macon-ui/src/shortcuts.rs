@@ -1,20 +1,19 @@
-//! Phím tắt (experimental): tổ hợp phím [`KeyChord`], cách đọc/ghi chuỗi như `"Ctrl+Shift+T"`, và bảng
-//! ràng buộc [`Shortcuts`] từ tổ hợp phím sang thông điệp của ứng dụng.
+//! Shortcuts (experimental): the key chord [`KeyChord`], reading/writing strings such as `"Ctrl+Shift+T"`, and the
+//! binding table [`Shortcuts`] from key chords to application messages.
 //!
-//! Module này chỉ là kiểu dữ liệu và hàm thuần: không biết gì về focus hay vòng lặp sự kiện. Nơi gọi (U6)
-//! đưa `Key` và `Modifiers` của engine vào [`Shortcuts::lookup`] rồi xử lý thông điệp trả về.
+//! This module is only data types and pure functions: it knows nothing about focus or the event loop. The call site
+//! (U6) passes the engine's `Key` and `Modifiers` to [`Shortcuts::lookup`] and then handles the returned message.
 //!
-//! Quy ước chung:
-//! - Tên phím và tên phím bổ trợ khi đọc **không phân biệt hoa/thường**; khoảng trắng quanh mỗi đoạn
-//!   được bỏ qua.
-//! - Phím ký tự được lưu bằng chữ thường; so khớp so sánh kết quả `to_lowercase` của hai bên, không phải
-//!   case-folding đầy đủ của Unicode (xem [`KeyChord::matches`]).
-//! - So khớp phím bổ trợ là **khớp đúng** cả bốn cờ: `Ctrl+T` không khớp khi đang giữ thêm Shift.
+//! General conventions:
+//! - Key names and modifier names are read **case-insensitively**; whitespace around each segment is ignored.
+//! - Character keys are stored in lowercase; matching compares the `to_lowercase` result of both sides, not full
+//!   Unicode case folding (see [`KeyChord::matches`]).
+//! - Modifier matching is an **exact match** of all four flags: `Ctrl+T` does not match while Shift is also held.
 //!
-//! Lưu ý về Shift và ký tự: với `Ctrl+Shift+1`, winit có thể báo ký tự là `"!"` (ký tự đã đổi theo
-//! Shift) thay vì `"1"`, khi đó chord này sẽ không khớp. Điều này **chưa kiểm** trên máy thật; nếu đúng
-//! thì cần engine báo phím vật lý (E-KEY). Chord dùng chữ cái (`Ctrl+Shift+T`) không bị ảnh hưởng vì
-//! so khớp không phân biệt hoa/thường.
+//! Note on Shift and characters: with `Ctrl+Shift+1`, winit may report the character as `"!"` (the character changed by
+//! Shift) instead of `"1"`, in which case this chord will not match. This is **not yet verified** on a real machine; if
+//! true, the engine needs to report the physical key (E-KEY). Chords using letters (`Ctrl+Shift+T`) are unaffected
+//! because matching is case-insensitive.
 
 use macon_engine::input::{Key, Modifiers, NamedKey};
 use std::fmt;
@@ -85,13 +84,13 @@ fn named_from_str(token: &str) -> Option<NamedKey> {
         })
 }
 
-/// Experimental: Phím chính của một tổ hợp phím (không gồm phím bổ trợ).
+/// Experimental: The main key of a key chord (without modifiers).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ChordKey {
-    /// Phím có tên (Enter, PageUp, F6...).
+    /// A named key (Enter, PageUp, F6...).
     Named(NamedKey),
-    /// Phím sinh ký tự, lưu bằng **chữ thường**.
+    /// A character-producing key, stored in **lowercase**.
     Char(String),
 }
 
@@ -111,11 +110,11 @@ impl Hash for ChordKey {
     }
 }
 
-/// Experimental: Một tổ hợp phím: phím chính cùng bốn phím bổ trợ.
+/// Experimental: A key chord: the main key plus four modifiers.
 ///
-/// Chỉ dựng được bằng [`KeyChord::parse`] (các trường là riêng tư, đọc qua [`KeyChord::key`],
-/// [`KeyChord::ctrl`]...), để phím ký tự luôn được lưu bằng chữ thường; dựng tay `Char("T")` sẽ cho một
-/// chord không bao giờ khớp.
+/// Can only be built with [`KeyChord::parse`] (the fields are private, read via [`KeyChord::key`],
+/// [`KeyChord::ctrl`]...), so that character keys are always stored in lowercase; building `Char("T")` by hand would
+/// give a chord that never matches.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct KeyChord {
     key: ChordKey,
@@ -125,32 +124,36 @@ pub struct KeyChord {
     logo: bool,
 }
 
-/// Experimental: Lỗi khi đọc chuỗi tổ hợp phím hoặc khi thêm ràng buộc.
+/// Experimental: Error when parsing a key chord string or when adding a binding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ChordParseError {
-    /// Chuỗi rỗng, hoặc thiếu phím chính (ví dụ `"Ctrl+"`).
+    /// Empty string, or the main key is missing (for example `"Ctrl+"`).
     Empty,
-    /// Tên phím hoặc phím bổ trợ không nhận ra (chứa đoạn gây lỗi).
+    /// Unrecognized key or modifier name (contains the offending segment).
     UnknownKey(String),
-    /// Có đoạn rỗng giữa các dấu `+` (ví dụ `"+T"`, `"++"`, `"Ctrl++T"`, `"+++"`).
+    /// There is an empty segment between `+` signs (for example `"+T"`, `"++"`, `"Ctrl++T"`, `"+++"`).
     EmptySegment,
-    /// Phím bổ trợ viết lặp, kể cả khi khác cách viết (ví dụ `"Ctrl+Control+T"`); chứa đoạn bị lặp.
+    /// A modifier written twice, even with different spellings (for example `"Ctrl+Control+T"`); contains the repeated
+    /// segment.
     DuplicateModifier(String),
-    /// Tổ hợp phím đã được ràng buộc (chứa nhãn chuẩn của tổ hợp). Chỉ do [`Shortcuts::bind`] báo.
+    /// The key chord is already bound (contains the canonical label of the chord). Reported only by
+    /// [`Shortcuts::bind`].
     Duplicate(String),
 }
 
 impl fmt::Display for ChordParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => f.write_str("tổ hợp phím rỗng hoặc thiếu phím chính"),
-            Self::UnknownKey(token) => write!(f, "không nhận ra phím hoặc phím bổ trợ {token:?}"),
-            Self::EmptySegment => f.write_str("tổ hợp phím có đoạn rỗng giữa các dấu '+'"),
-            Self::DuplicateModifier(token) => {
-                write!(f, "phím bổ trợ {token:?} được viết lặp trong tổ hợp phím")
+            Self::Empty => f.write_str("the key chord is empty or has no main key"),
+            Self::UnknownKey(token) => write!(f, "unknown key or modifier {token:?}"),
+            Self::EmptySegment => {
+                f.write_str("the key chord has an empty segment between '+' signs")
             }
-            Self::Duplicate(label) => write!(f, "tổ hợp phím {label} đã được ràng buộc"),
+            Self::DuplicateModifier(token) => {
+                write!(f, "modifier {token:?} is repeated in the key chord")
+            }
+            Self::Duplicate(label) => write!(f, "key chord {label} is already bound"),
         }
     }
 }
@@ -158,47 +161,47 @@ impl fmt::Display for ChordParseError {
 impl std::error::Error for ChordParseError {}
 
 impl KeyChord {
-    /// Experimental: Phím chính.
+    /// Experimental: The main key.
     pub fn key(&self) -> &ChordKey {
         &self.key
     }
 
-    /// Experimental: Cần giữ Ctrl?
+    /// Experimental: Must Ctrl be held?
     pub fn ctrl(&self) -> bool {
         self.ctrl
     }
 
-    /// Experimental: Cần giữ Shift?
+    /// Experimental: Must Shift be held?
     pub fn shift(&self) -> bool {
         self.shift
     }
 
-    /// Experimental: Cần giữ Alt?
+    /// Experimental: Must Alt be held?
     pub fn alt(&self) -> bool {
         self.alt
     }
 
-    /// Experimental: Cần giữ phím logo (Windows/Command)?
+    /// Experimental: Must the logo key (Windows/Command) be held?
     pub fn logo(&self) -> bool {
         self.logo
     }
 
-    /// Experimental: Đọc chuỗi như `"Ctrl+Shift+T"`, `"Ctrl+="`, `"Shift+PageUp"`, `"Ctrl+Shift+F6"`.
+    /// Experimental: Parses a string such as `"Ctrl+Shift+T"`, `"Ctrl+="`, `"Shift+PageUp"`, `"Ctrl+Shift+F6"`.
     ///
-    /// Các đoạn nối bằng `+`; đoạn cuối là phím chính, các đoạn trước là phím bổ trợ (`Ctrl`/`Control`,
-    /// `Shift`, `Alt`/`Option`, `Logo`/`Super`/`Win`/`Meta`/`Cmd`/`Command`). Phím chính là tên phím
-    /// (`Enter`, `Esc`, `Space`, `ArrowUp`, `PageUp`, `F1`..`F12`...) hoặc đúng một ký tự. Hiện chỉ có
-    /// `F1`..`F12`; `F13`..`F24` chưa đọc được cho tới khi nâng phiên bản engine (sẽ làm ở thay đổi riêng). Dấu `+` làm
-    /// phím chính viết là `"Ctrl++"` hoặc `"+"`. Không phân biệt hoa/thường.
+    /// Segments are joined by `+`; the last segment is the main key, the earlier ones are modifiers (`Ctrl`/`Control`,
+    /// `Shift`, `Alt`/`Option`, `Logo`/`Super`/`Win`/`Meta`/`Cmd`/`Command`). The main key is a key name (`Enter`,
+    /// `Esc`, `Space`, `ArrowUp`, `PageUp`, `F1`..`F12`...) or exactly one character. Currently only `F1`..`F12` exist;
+    /// `F13`..`F24` cannot be parsed until the engine version is upgraded (to be done in a separate change). The `+`
+    /// sign as a main key is written `"Ctrl++"` or `"+"`. Case-insensitive.
     ///
-    /// Ký tự mà chữ thường của nó dài hơn một ký tự (như `İ`, thành `i` kèm dấu chấm) bị từ chối để
-    /// [`KeyChord::label`] luôn khứ hồi đúng.
+    /// A character whose lowercase form is longer than one character (such as `İ`, which becomes `i` with a dot) is
+    /// rejected so that [`KeyChord::label`] always round-trips correctly.
     ///
     /// # Errors
-    /// [`ChordParseError::Empty`] khi chuỗi rỗng hoặc thiếu phím chính;
-    /// [`ChordParseError::EmptySegment`] khi có đoạn rỗng giữa các dấu `+` (`"+T"`, `"Ctrl++T"`);
-    /// [`ChordParseError::DuplicateModifier`] khi phím bổ trợ lặp (`"Ctrl+Control+T"`);
-    /// [`ChordParseError::UnknownKey`] khi tên phím lạ, ký tự điều khiển, hoặc phím bổ trợ sai tên.
+    /// [`ChordParseError::Empty`] when the string is empty or the main key is missing;
+    /// [`ChordParseError::EmptySegment`] when there is an empty segment between `+` signs (`"+T"`, `"Ctrl++T"`);
+    /// [`ChordParseError::DuplicateModifier`] when a modifier repeats (`"Ctrl+Control+T"`);
+    /// [`ChordParseError::UnknownKey`] on an unknown key name, a control character, or a misnamed modifier.
     pub fn parse(s: &str) -> Result<Self, ChordParseError> {
         let s = s.trim();
         if s.is_empty() {
@@ -264,14 +267,13 @@ impl KeyChord {
         }
     }
 
-    /// Experimental: Tổ hợp này có khớp phím và phím bổ trợ vừa nhận không?
+    /// Experimental: Does this chord match the key and modifiers just received?
     ///
-    /// Khớp đúng cả bốn cờ phím bổ trợ. Ký tự được so sau khi đổi sang chữ thường bằng `to_lowercase`
-    /// của thư viện chuẩn, nên `Ctrl+Shift+T` khớp cả `Key::Character("T")` lẫn `"t"`. Đây không phải
-    /// case-folding đầy đủ của Unicode: hai ký tự có cùng chữ hoa nhưng chữ thường khác nhau vẫn là hai
-    /// phím khác nhau. Ví dụ `Ctrl+ς` (sigma cuối từ) chỉ khớp `"ς"`, còn `Ctrl+σ` và `Ctrl+Σ` khớp cả
-    /// `"σ"` lẫn `"Σ"`; tương tự `ı`, `ſ`, `µ` không khớp `i`, `s`, `μ`. `Key::Unidentified` không bao
-    /// giờ khớp.
+    /// Exact match of all four modifier flags. Characters are compared after lowercasing with the standard library's
+    /// `to_lowercase`, so `Ctrl+Shift+T` matches both `Key::Character("T")` and `"t"`. This is not full Unicode case
+    /// folding: two characters with the same uppercase but different lowercase are still two different keys. For
+    /// example `Ctrl+ς` (word-final sigma) matches only `"ς"`, while `Ctrl+σ` and `Ctrl+Σ` match both `"σ"` and `"Σ"`;
+    /// similarly `ı`, `ſ`, `µ` do not match `i`, `s`, `μ`. `Key::Unidentified` never matches.
     pub fn matches(&self, key: &Key, modifiers: Modifiers) -> bool {
         if self.ctrl != modifiers.ctrl
             || self.shift != modifiers.shift
@@ -287,11 +289,11 @@ impl KeyChord {
         }
     }
 
-    /// Experimental: Nhãn chuẩn để hiện ra (ví dụ trong bảng lệnh), như `"Ctrl+Shift+T"`.
+    /// Experimental: Canonical label for display (for example in a command palette), such as `"Ctrl+Shift+T"`.
     ///
-    /// Thứ tự phím bổ trợ cố định: Ctrl, Shift, Alt, Logo. Ký tự viết hoa khi chữ hoa là đúng một ký tự
-    /// và đổi lại đúng ký tự gốc (`ı`, `ſ`, `µ` giữ nguyên chữ thường). Nhãn đọc lại bằng
-    /// [`KeyChord::parse`] ra đúng tổ hợp ban đầu.
+    /// Modifier order is fixed: Ctrl, Shift, Alt, Logo. A character is uppercased when the uppercase is exactly one
+    /// character and converts back to the original (`ı`, `ſ`, `µ` stay lowercase). Parsing the label with
+    /// [`KeyChord::parse`] yields exactly the original chord.
     pub fn label(&self) -> String {
         let mut out = String::new();
         for (on, name) in [
@@ -321,9 +323,9 @@ impl KeyChord {
     }
 }
 
-/// Experimental: Bảng ràng buộc tổ hợp phím → thông điệp, theo thứ tự thêm vào.
+/// Experimental: Binding table of key chord → message, in insertion order.
 ///
-/// Mỗi tổ hợp phím chỉ được ràng buộc một lần ([`ChordParseError::Duplicate`]).
+/// Each key chord can be bound only once ([`ChordParseError::Duplicate`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shortcuts<Msg> {
     bindings: Vec<(KeyChord, Msg)>,
@@ -338,18 +340,19 @@ impl<Msg> Default for Shortcuts<Msg> {
 }
 
 impl<Msg> Shortcuts<Msg> {
-    /// Experimental: Bảng rỗng.
+    /// Experimental: Empty table.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Experimental: Thêm một ràng buộc từ chuỗi tổ hợp phím (xem [`KeyChord::parse`]).
+    /// Experimental: Adds a binding from a key chord string (see [`KeyChord::parse`]).
     ///
     /// # Errors
-    /// Lỗi đọc chuỗi, hoặc [`ChordParseError::Duplicate`] nếu tổ hợp đã có trong bảng.
+    /// String parse errors, or [`ChordParseError::Duplicate`] if the chord is already in the table.
     ///
-    /// Hàm nhận bảng theo giá trị (kiểu xây dựng nối tiếp): khi lỗi, bảng đang xây bị bỏ cùng thông điệp
-    /// vừa thêm. Gặp lỗi thì coi cấu hình phím là sai và dừng, hoặc dựng lại bảng từ đầu.
+    /// The function takes the table by value (builder chaining style): on error, the table being built is dropped along
+    /// with the message just added. On an error, treat the key configuration as wrong and stop, or rebuild the table
+    /// from scratch.
     pub fn bind(mut self, chord: &str, msg: Msg) -> Result<Self, ChordParseError> {
         let chord = KeyChord::parse(chord)?;
         if self.bindings.iter().any(|(existing, _)| *existing == chord) {
@@ -359,24 +362,24 @@ impl<Msg> Shortcuts<Msg> {
         Ok(self)
     }
 
-    /// Experimental: Duyệt các ràng buộc theo thứ tự thêm vào (để hiện trong bảng lệnh).
+    /// Experimental: Iterates over the bindings in insertion order (to show in a command palette).
     pub fn iter(&self) -> impl Iterator<Item = (&KeyChord, &Msg)> {
         self.bindings.iter().map(|(chord, msg)| (chord, msg))
     }
 
-    /// Experimental: Số ràng buộc.
+    /// Experimental: Number of bindings.
     pub fn len(&self) -> usize {
         self.bindings.len()
     }
 
-    /// Experimental: Bảng không có ràng buộc nào?
+    /// Experimental: Does the table have no bindings?
     pub fn is_empty(&self) -> bool {
         self.bindings.is_empty()
     }
 }
 
 impl<Msg: Clone> Shortcuts<Msg> {
-    /// Experimental: Thông điệp của tổ hợp khớp phím vừa nhận, nếu có.
+    /// Experimental: Message of the chord that matches the key just received, if any.
     pub fn lookup(&self, key: &Key, modifiers: Modifiers) -> Option<Msg> {
         self.bindings
             .iter()
@@ -852,6 +855,6 @@ mod tests {
         assert!(!ChordParseError::Empty.to_string().is_empty());
         assert!(!ChordParseError::EmptySegment.to_string().is_empty());
         let dup = ChordParseError::DuplicateModifier("Ctrl".into()).to_string();
-        assert!(dup.contains("Ctrl") && dup.contains("lặp"));
+        assert!(dup.contains("Ctrl") && dup.contains("repeated"));
     }
 }

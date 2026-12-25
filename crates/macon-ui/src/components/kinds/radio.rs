@@ -4,13 +4,14 @@
 use crate::callback::Callback;
 use crate::engine::input::{Key, NamedKey};
 
-/// Tag của `ElementKind::RadioGroup`.
+/// Tag of `ElementKind::RadioGroup`.
 pub(crate) const GROUP_TAG: &str = "radio_group";
 
-/// Tag của `ElementKind::Radio`.
+/// Tag of `ElementKind::Radio`.
 pub(crate) const RADIO_TAG: &str = "radio";
 
-/// Experimental: Nhóm chọn đúng một mục; đưa vào [`Element::radio_group`](crate::components::Element::radio_group).
+/// Experimental: Exactly-one-choice group; pass it to
+/// [`Element::radio_group`](crate::components::Element::radio_group).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RadioGroup<Msg> {
     pub(crate) options: Vec<String>,
@@ -19,8 +20,9 @@ pub struct RadioGroup<Msg> {
 }
 
 impl<Msg> RadioGroup<Msg> {
-    /// Experimental: Các mục có nhãn `options`; `selected` là chỉ số mục đang chọn (`None`, hay chỉ số ngoài dãy: chưa chọn mục
-    /// nào). `on_select` nhận chỉ số mục người dùng vừa chọn, chỉ khi nó khác `selected`.
+    /// Experimental: Items labeled `options`; `selected` is the index of the selected item (`None`, or an index out of
+    /// range: nothing selected). `on_select` receives the index of the item the user just picked, only when it differs
+    /// from `selected`.
     #[must_use]
     pub fn new(
         options: impl IntoIterator<Item = impl Into<String>>,
@@ -35,20 +37,20 @@ impl<Msg> RadioGroup<Msg> {
         }
     }
 
-    /// Experimental: Nhãn các mục, theo thứ tự.
+    /// Experimental: Item labels, in order.
     #[must_use]
     pub fn options(&self) -> &[String] {
         &self.options
     }
 
-    /// Experimental: Chỉ số mục đang chọn.
+    /// Experimental: Index of the selected item.
     #[must_use]
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
 }
 
-/// Experimental: Dữ liệu của [`ElementKind::RadioGroup`](crate::components::ElementKind::RadioGroup), dựng bởi
+/// Experimental: Data of [`ElementKind::RadioGroup`](crate::components::ElementKind::RadioGroup), built by
 /// [`Element::radio_group`](crate::components::Element::radio_group).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RadioSpec<Msg> {
@@ -58,7 +60,7 @@ pub struct RadioSpec<Msg> {
     pub(crate) on_select: Callback<usize, Msg>,
 }
 
-/// Experimental: Một mục của nhóm: dữ liệu của [`ElementKind::Radio`](crate::components::ElementKind::Radio), dựng bởi
+/// Experimental: One item of the group: data of [`ElementKind::Radio`](crate::components::ElementKind::Radio), built by
 /// [`Element::radio_group`](crate::components::Element::radio_group).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Radio {

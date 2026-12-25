@@ -1,25 +1,28 @@
-//! Cầu nối giữa lớp UI và vòng lặp của engine.
+//! The bridge between the UI layer and the engine loop.
 //!
-//! [`UiHost`] gom mọi thứ UI cần từ môi trường chạy (đo chữ, hẹn giờ, vẽ, con trỏ, IME, clipboard). Lý do tồn tại:
-//! `Context` của engine **không dựng được** từ ngoài engine, nên logic UI nhận `&mut dyn UiHost` thay vì
-//! `&mut Context`. Nhờ vậy layout, vẽ, sự kiện và focus đều test được bằng CPU với
-//! [`FakeHost`](crate::testing::FakeHost), không cần font hay GPU.
+//! [`UiHost`] gathers everything the UI needs from its runtime environment (text measurement, timers, drawing, cursor,
+//! IME, clipboard). Why it exists: the engine's `Context` **cannot be constructed** outside the engine, so UI logic
+//! takes `&mut dyn UiHost` instead of `&mut Context`. As a result layout, painting, events and focus are all testable
+//! on the CPU with [`FakeHost`](crate::testing::FakeHost), with no font or GPU.
 //!
-//! [`UiApp`] cài `engine::platform::App` cho một [`Ui`] và là lõi của vòng lặp UI; [`run`] mở cửa sổ và chạy
-//! nó. Mỗi khung đi qua đường ống `view → reconcile → layout → paint → draw`:
-//! - `view` chỉ chạy **lười**, ở `RedrawRequested` khi có thay đổi (`dirty`), nhiều nhất một lần mỗi khung;
-//! - độ lệch cuộn đổi (con lăn, thanh cuộn, phím, `UiCx::scroll_into_view`) thì khung kế tiếp chỉ **layout lại** trên
-//!   cây đã dựng (`UiRuntime::needs_relayout`), không gọi `view`; hàng của danh sách ảo ([`crate::widgets::virtual_list`])
-//!   mà cuộn đưa vào vùng nhìn được dựng từ closure của nó và áp vào cây đó;
-//! - `RedrawRequested` gọi `draw` mỗi khung khi [`UiApp::with_draw`] là `true` (mặc định), kể cả khi danh sách
-//!   vẽ không đổi so với khung trước (chủ dự án chưa cho áp dụng tối ưu bỏ qua `draw`); `with_draw(false)`
-//!   bỏ lời gọi đó (view, layout và paint vẫn chạy);
-//! - `Woken`, `Frame` và `Timer` của app không tự xin khung mới: app tự hẹn khung qua [`UiCx`].
+//! [`UiApp`] implements `engine::platform::App` for a [`Ui`] and is the core of the UI loop; [`run`] opens the window
+//! and runs it. Each frame goes through the `view → reconcile → layout → paint → draw` pipeline:
+//! - `view` runs only **lazily**, at `RedrawRequested` when something changed (`dirty`), at most once per frame;
+//! - when a scroll offset changes (wheel, scrollbar, keys, `UiCx::scroll_into_view`) the next frame only **relays out**
+//!   the already built tree (`UiRuntime::needs_relayout`), without calling `view`; virtual list rows
+//!   ([`crate::widgets::virtual_list`]) that scrolling brings into the viewport are built from its closure and applied
+//!   to that tree;
+//! - `RedrawRequested` calls `draw` every frame when [`UiApp::with_draw`] is `true` (the default), even if the draw
+//!   list is unchanged from the previous frame (the project owner has not yet allowed the skip-`draw` optimization);
+//!   `with_draw(false)` removes that call (view, layout and paint still run);
+//! - the app's `Woken`, `Frame` and `Timer` do not request a new frame by themselves: the app schedules one via
+//!   [`UiCx`].
 //!
-//! Sự kiện input (con trỏ, phím, văn bản, IME) đi vào cây widget trước (hit-test, hover, nhấp, focus, phím
-//! tắt; thứ tự đầy đủ ở `dispatch`); phần widget không nhận mới chuyển tới [`Ui::on_platform_event`]. Canvas
-//! nhận phần của nó qua bộ nhận riêng (`Canvas::on_event`), không qua `on_platform_event`.
-//! Tiêu đề cửa sổ chỉ đặt lúc mở ([`run`]): engine có `Context::set_title` nhưng `UiHost`, `UiCx` không nối nó (xem [`run`]).
+//! Input events (pointer, keys, text, IME) go into the widget tree first (hit-test, hover, click, focus, shortcuts;
+//! the full order is at `dispatch`); only what widgets do not take is forwarded to [`Ui::on_platform_event`]. A canvas
+//! receives its share through its own receiver (`Canvas::on_event`), not through `on_platform_event`.
+//! The window title is only set at open time ([`run`]): the engine has `Context::set_title` but `UiHost` and `UiCx` do
+//! not wire it up (see [`run`]).
 
 use std::fmt;
 use std::ops::Range;
@@ -79,84 +82,87 @@ pub use crate::runtime::cx::UiCx;
 // ---------------------------------------------------------------------------------------------
 
 impl UiCx<'_> {
-    /// Experimental: Đánh dấu `view` phải dựng lại và xin một khung. Nhiều lần gọi trong cùng một sự kiện
-    /// vẫn chỉ ra một khung.
+    /// Experimental: Marks that `view` must be rebuilt and requests a frame. Several calls within the same event
+    /// still produce only one frame.
     pub fn request_redraw(&mut self) {
         *self.dirty = true;
         self.host.request_redraw();
     }
 
-    /// Experimental: Đánh dấu `view` phải dựng lại và hẹn một khung sau `delay`. Lỗi `Error::Budget` nếu
-    /// tràn hạn hoặc quá nhiều hẹn. Dùng để gộp khung (ví dụ nhiều `Woken` dồn lại thành một khung).
+    /// Experimental: Marks that `view` must be rebuilt and schedules a frame after `delay`. `Error::Budget` if the
+    /// deadline overflows or there are too many timers. Used to coalesce frames (e.g. many queued `Woken` into one).
     pub fn request_redraw_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
         *self.dirty = true;
         self.host.request_redraw_after(delay)
     }
 
-    /// Experimental: Hẹn `PlatformEvent::Timer(id)` tới `Ui::on_platform_event` sau `delay` (một lần).
+    /// Experimental: Schedules `PlatformEvent::Timer(id)` to `Ui::on_platform_event` after `delay` (once).
     pub fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
         self.host.set_timer_after(delay)
     }
 
-    /// Experimental: Huỷ hẹn giờ chưa bắn; `false` nếu id lạ, đã bắn hoặc đã huỷ.
+    /// Experimental: Cancels a timer that has not fired; `false` if the id is unknown, already fired or cancelled.
     pub fn cancel_timer(&mut self, id: TimerId) -> bool {
         self.host.cancel_timer(id)
     }
 
-    /// Experimental: Đánh dấu `view` phải dựng lại ở khung kế tiếp, KHÔNG tự xin khung.
+    /// Experimental: Marks that `view` must be rebuilt at the next frame, WITHOUT requesting a frame.
     pub fn invalidate(&mut self) {
         *self.dirty = true;
     }
 
-    /// Experimental: Tay cầm để luồng nền đánh thức vòng lặp (`Some` khi chạy trên engine thật).
+    /// Experimental: A handle for background threads to wake the loop (`Some` when running on the real engine).
     pub fn proxy(&self) -> Option<Proxy> {
         self.host.proxy()
     }
 
-    /// Experimental: Thoát vòng lặp ngay, **không** phát `PlatformEvent::CloseRequested`. Nút đóng tự vẽ của app có hỏi
-    /// "chưa lưu" phải gọi cùng hàm với `CloseRequested` rồi mới gọi `exit`, nếu không câu hỏi bị bỏ qua (ví dụ:
-    /// `examples/custom_header.rs`).
+    /// Experimental: Exits the loop immediately, **without** emitting `PlatformEvent::CloseRequested`. An app's
+    /// self-drawn close button that asks "unsaved changes" must call the same function as `CloseRequested` before
+    /// calling `exit`, otherwise the question is skipped (e.g. `examples/custom_header.rs`).
     pub fn exit(&mut self) {
         self.host.exit();
         *self.exited = true;
     }
 
-    /// Experimental: Gửi một lệnh cửa sổ (kéo, thu nhỏ, phóng to, mở menu) cho app tự vẽ thanh tiêu đề
-    /// (`WindowConfig::with_frame(WindowFrame::Custom)`). Áp sau sự kiện hiện tại; lần gọi cuối trong một sự kiện thắng.
-    /// `Drag` chỉ có tác dụng khi nút trái đang giữ. Ví dụ đầy đủ: `examples/custom_header.rs`.
+    /// Experimental: Sends a window command (drag, minimize, maximize, open menu) for an app that draws its own title
+    /// bar (`WindowConfig::with_frame(WindowFrame::Custom)`). Applied after the current event; the last call within an
+    /// event wins. `Drag` only has effect while the left button is held. Full example: `examples/custom_header.rs`.
     pub fn window_command(&mut self, command: WindowCommand) {
         self.host.window_command(command);
     }
 
-    /// Experimental: Chế độ sáng hay tối mà người dùng đặt cho hệ điều hành; `None` là hệ thống không cho biết (không
-    /// phải "sáng"), khi đó app tự chọn. Trên engine thật có giá trị ngay từ sự kiện đầu tiên, nên app chạy bằng [`run`]
-    /// đọc nó ở `Resized` đầu tiên trong [`Ui::on_platform_event`] để chọn `Theme` lúc mở (rồi gọi
-    /// [`UiCx::request_redraw`]); đổi sau đó thì có `PlatformEvent::SystemThemeChanged`. macon-ui không tự đổi `Theme`.
-    /// Linux, Android, iOS luôn là `None` (engine).
+    /// Experimental: The light or dark mode the user set for the operating system; `None` means the system does not say
+    /// (not "light"), in which case the app chooses. On the real engine a value exists from the very first event, so an
+    /// app run with [`run`] reads it at the first `Resized` in [`Ui::on_platform_event`] to pick the opening `Theme`
+    /// (then calls [`UiCx::request_redraw`]); later changes arrive as `PlatformEvent::SystemThemeChanged`. macon-ui
+    /// does not change `Theme` by itself. Linux, Android and iOS are always `None` (engine).
     pub fn system_theme(&self) -> Option<SystemTheme> {
         self.host.system_theme()
     }
 
-    /// Experimental: Tạo texture từ `image`; app giữ tay cầm và tự huỷ bằng [`UiCx::destroy_texture`] (UI không bao giờ tự
-    /// huỷ). Có hiệu lực ngay và vẽ được ngay; kết quả GPU (`Ready`, `Failed`) tới [`Ui::on_platform_event`] bằng
-    /// `PlatformEvent::TextureStatus`. Không tự xin khung. Để hiện nó, dựng
-    /// [`ImageSource::new`](crate::widgets::image::ImageSource::new) từ tay cầm và cỡ của `image`.
+    /// Experimental: Creates a texture from `image`; the app keeps the handle and destroys it itself with
+    /// [`UiCx::destroy_texture`] (the UI never destroys it). Takes effect immediately and can be drawn immediately; the
+    /// GPU result (`Ready`, `Failed`) arrives at [`Ui::on_platform_event`] as `PlatformEvent::TextureStatus`. Does not
+    /// request a frame. To show it, build [`ImageSource::new`](crate::widgets::image::ImageSource::new) from the handle
+    /// and the size of `image`.
     ///
-    /// `Failed` cũng không tự xin khung: nhận nó thì app đổi trạng thái (ví dụ về `ImageSource::placeholder` hay một
-    /// thông báo lỗi) **và** gọi [`UiCx::request_redraw`].
+    /// `Failed` does not request a frame either: on receiving it the app changes state (e.g. to
+    /// `ImageSource::placeholder` or an error message) **and** calls [`UiCx::request_redraw`].
     ///
-    /// Cửa sổ mất GPU rồi có lại thì phát `PlatformEvent::GpuRestored`: mọi tay cầm tạo trước đó chết
-    /// (`Error::InvalidHandle`), app tạo lại texture ngay ở đó (engine tự xin khung).
+    /// When the window loses the GPU and gets it back, `PlatformEvent::GpuRestored` is emitted: every handle created
+    /// before that is dead (`Error::InvalidHandle`), and the app recreates textures right there (the engine requests a
+    /// frame itself).
     ///
-    /// Lời gọi nhân alpha trên luồng UI: hãy giải mã ở luồng nền rồi gọi [`Proxy::wake`]. Lỗi trả nguyên của host:
-    /// `InvalidSize` khi cạnh vượt [`UiCx::max_texture_dimension`], `Budget` khi thiếu ngân sách, `DeviceLost` khi mất
-    /// thiết bị, `NoAdapter` khi máy không có adapter (headless), `Device` khi host không có bộ vẽ.
+    /// The call premultiplies alpha on the UI thread: decode on a background thread and then call [`Proxy::wake`].
+    /// Host errors are returned as is: `InvalidSize` when a side exceeds [`UiCx::max_texture_dimension`], `Budget` when
+    /// the budget is insufficient, `DeviceLost` when the device is lost, `NoAdapter` when the machine has no adapter
+    /// (headless), `Device` when the host has no renderer.
     pub fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
         self.host.create_texture(image)
     }
 
-    /// Experimental: Thay vùng cỡ `image` tại `origin` (pixel) của `texture`. **Không** tự xin khung: gọi
-    /// [`UiCx::request_redraw`] để thấy nội dung mới; `view` không cần đổi vì tay cầm giữ nguyên.
+    /// Experimental: Replaces the region of size `image` at `origin` (pixels) of `texture`. Does **not** request a
+    /// frame: call [`UiCx::request_redraw`] to see the new content; `view` need not change since the handle is kept.
     pub fn update_texture(
         &mut self,
         texture: TextureHandle,
@@ -166,68 +172,71 @@ impl UiCx<'_> {
         self.host.update_texture(texture, origin, image)
     }
 
-    /// Experimental: Huỷ `texture`; tay cầm chết ngay. Phần tử ảnh còn dùng nó chỉ vẽ nền `surface`, khung không lỗi.
+    /// Experimental: Destroys `texture`; the handle is dead immediately. Image elements still using it only paint the
+    /// `surface` background, and the frame does not fail.
     ///
-    /// Phần tử đang hiện chỉ đổi ở khung sau, và lời gọi này **không** tự xin khung. Theo tài liệu engine, byte của
-    /// texture chỉ được trả lại khi GPU xong và engine biết điều đó: ở cửa sổ cần ít nhất hai khung nữa sau lần huỷ
-    /// (cửa sổ đứng yên giữ byte tới khi có thêm khung hoặc tới khi một lần tạo thiếu chỗ).
+    /// A visible element only changes at the next frame, and this call does **not** request a frame. Per the engine
+    /// documentation, the texture's bytes are only returned when the GPU is done and the engine knows it: in a window
+    /// that needs at least two more frames after the destroy (an idle window holds the bytes until there are more
+    /// frames or until a creation runs short of space).
     pub fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
         self.host.destroy_texture(texture)
     }
 
-    /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ.
+    /// Experimental: The largest side (pixels) of a texture; `None` when there is no renderer yet.
     pub fn max_texture_dimension(&self) -> Option<u32> {
         self.host.max_texture_dimension()
     }
 
-    /// Experimental: Hệ số tỉ lệ hiện tại (pixel vật lý trên dp); 1.0 cho tới khi có `Resized`.
+    /// Experimental: The current scale factor (physical pixels per dp); 1.0 until a `Resized` arrives.
     pub fn scale_factor(&self) -> f32 {
         self.scale_factor
     }
 
-    /// Experimental: Kích thước vùng vẽ (dp) từ `Resized` gần nhất; `0 x 0` cho tới khi có.
+    /// Experimental: The size of the drawing area (dp) from the latest `Resized`; `0 x 0` until one arrives.
     pub fn viewport(&self) -> Size {
         self.viewport
     }
 
-    /// Experimental: Widget đang giữ focus bàn phím (`None` nếu không có), ngay lúc này. Để biết một phím,
-    /// `TextInput` hay `Ime*` mà `on_platform_event` vừa nhận được gửi tới widget nào, dùng
-    /// [`UiCx::event_target`], không phải hàm này: hai giá trị khác nhau khi focus đã đổi giữa lần nhấn và lần
-    /// nhả, hay do chính thông điệp mà lần nhấn phát ra.
+    /// Experimental: The widget holding keyboard focus (`None` if none), right now. To find which widget a key,
+    /// `TextInput` or `Ime*` just received by `on_platform_event` was sent to, use
+    /// [`UiCx::event_target`], not this function: the two values differ when focus has changed between press and
+    /// release, or because of the very message the press emitted.
     pub fn focused(&self) -> Option<&WidgetId> {
         self.runtime.focused()
     }
 
-    /// Experimental: Widget mà sự kiện đang được xử lý ở `Ui::on_platform_event` được gửi tới: phím, lần
-    /// lặp, lần nhả, `TextInput` và `Ime*` do widget "app đóng vai" (focus được, không hành vi riêng)
-    /// chuyển tiếp. App đóng vai widget dùng nó để biết đích. Quy tắc: nhấn, lặp và nhả của một phím cùng
-    /// đích là widget đã nhận lần nhấn (dù focus đã đổi giữa chừng; widget bị xóa trong lúc giữ thì lần nhả bị
-    /// bỏ); `TextInput` đi kèm một lần nhấn tới cùng đích với lần nhấn đó; `Ime*` và văn bản không đi kèm phím
-    /// tới widget đang focus. `None` với mọi sự kiện khác, và ngoài `on_platform_event`.
+    /// Experimental: The widget that the event being handled in `Ui::on_platform_event` was sent to: a key press,
+    /// repeat, release, `TextInput` and `Ime*` forwarded by an "app-played" widget (focusable, with no behavior of its
+    /// own). An app playing a widget uses this to know the target. Rules: press, repeat and release of a key share the
+    /// target, the widget that received the press (even if focus changed midway; if the widget is removed while held,
+    /// the release is dropped); a `TextInput` accompanying a press goes to the same target as that press; `Ime*` and
+    /// text not accompanying a key go to the focused widget. `None` for all other events, and outside
+    /// `on_platform_event`.
     pub fn event_target(&self) -> Option<&WidgetId> {
         self.target
     }
 
-    /// Experimental: Chuyển focus bàn phím tới widget `id` (xin một khung để vẽ vòng focus). `true` nếu `id`
-    /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
-    /// và [`UiRuntime::focused`] đổi ngay.
+    /// Experimental: Moves keyboard focus to widget `id` (requests a frame to draw the focus ring). `true` if `id`
+    /// is in the current frame's tree, is focusable and is within the focus scope; then `WidgetState::focused`
+    /// and [`UiRuntime::focused`] change immediately.
     ///
-    /// Widget đã cuộn khỏi vùng nhìn của `ScrollView` vẫn focus được và được cuộn vào tầm nhìn, kể cả khi nó đang giữ focus
-    /// sẵn (`focus_next` và `focus_prev` cũng vậy).
+    /// A widget scrolled out of a `ScrollView`'s viewport is still focusable and is scrolled into view, even if it
+    /// already holds focus (`focus_next` and `focus_prev` do the same).
     ///
-    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, không có vùng thấy
-    /// được mà cuộn cũng không hiện ra, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
-    /// nhớ gì (khung sau widget có đủ điều kiện thì cũng không tự nhận focus), và yêu cầu đang chờ của một lời
-    /// gọi trước (nếu có) bị huỷ: lời gọi sau cùng quyết định. Muốn focus một widget vừa được bật trong cùng
-    /// thông điệp thì gọi `focus` ở một sự kiện sau khung đó.
+    /// If `id` **is** in the current tree but not focusable (disabled, `focusable(false)`, no visible area that
+    /// scrolling could reveal either, or outside the focus scope), the call is **rejected immediately**: it returns
+    /// `false`, focus does not change, NOTHING is remembered (if the widget qualifies at the next frame it does not
+    /// receive focus by itself), and the pending request of an earlier call (if any) is cancelled: the last call
+    /// decides. To focus a widget just enabled in the same message, call `focus` at an event after that frame.
     ///
-    /// Chỉ khi `id` **chưa có** trong cây hiện tại (ví dụ widget vừa được thêm bởi chính thông điệp đang xử
-    /// lý, nên phải đợi `view` dựng lại) thì lời gọi trả `false` nhưng nhớ yêu cầu tới lần dựng khung kế tiếp:
-    /// lúc đó widget xuất hiện và focus được thì nhận focus, không thì yêu cầu bị bỏ. Mọi đường đổi focus khác
-    /// đến trước khung đó huỷ yêu cầu (focus không tự nhảy về widget của một yêu cầu cũ): người dùng nhấp chọn
-    /// widget focus được, Tab/Shift+Tab, hợp phím thoát focus, mất focus cửa sổ, và `focus` (thành công hay bị
-    /// từ chối), `focus_next`, `focus_prev`, `blur`. Gọi `focus` lần nữa cho widget chưa có thì yêu cầu mới
-    /// thay yêu cầu cũ.
+    /// Only when `id` is **not yet** in the current tree (e.g. a widget just added by the very message being
+    /// handled, so it has to wait for `view` to rebuild) does the call return `false` but remember the request until
+    /// the next frame build: if the widget then appears and is focusable it receives focus, otherwise the request is
+    /// dropped. Every other focus change path arriving before that frame cancels the request (focus does not jump by
+    /// itself to the widget of an old request): the user clicking a focusable widget, Tab/Shift+Tab, the focus-escape
+    /// key combination, losing window focus, and `focus` (successful or rejected), `focus_next`, `focus_prev`,
+    /// `blur`. Calling `focus` again for a widget not yet present makes the new request replace the old one.
     pub fn focus(&mut self, id: &WidgetId) -> bool {
         if self.focus.contains(id) {
             self.pending_focus.cancel();
@@ -248,13 +257,13 @@ impl UiCx<'_> {
         }
     }
 
-    /// Experimental: Focus widget kế tiếp theo thứ tự cây trong phạm vi focus, quay vòng (như Tab). Không
-    /// có widget focus được thì không đổi gì.
+    /// Experimental: Focuses the next widget in tree order within the focus scope, wrapping around (like Tab). Changes
+    /// nothing if there is no focusable widget.
     pub fn focus_next(&mut self) {
         self.step_focus(false);
     }
 
-    /// Experimental: Focus widget trước đó theo thứ tự cây, quay vòng (như Shift+Tab).
+    /// Experimental: Focuses the previous widget in tree order, wrapping around (like Shift+Tab).
     pub fn focus_prev(&mut self) {
         self.step_focus(true);
     }
@@ -270,58 +279,62 @@ impl UiCx<'_> {
         }
     }
 
-    /// Experimental: Cuộn để widget `id` hiện trong mọi `ScrollView` tổ tiên của nó ở khung kế tiếp (cuộn ít nhất có
-    /// thể; đích cao hơn vùng nhìn thì căn đỉnh), và xin khung đó (chỉ layout lại, không dựng lại `view` trừ khi app
-    /// đã đánh dấu). Dùng sau khi thêm mục mới vào danh sách để đưa nó vào tầm nhìn: widget vừa được thêm bởi chính
-    /// thông điệp đang xử lý được cuộn tới ở khung dựng ngay sau đó.
+    /// Experimental: Scrolls so that widget `id` is visible in all of its ancestor `ScrollView`s at the next frame
+    /// (scrolling as little as possible; a target taller than the viewport is top-aligned), and requests that frame
+    /// (relayout only, `view` is not rebuilt unless the app already marked it). Use it after adding a new item to a
+    /// list to bring it into view: a widget just added by the very message being handled is scrolled to at the frame
+    /// built right after.
     ///
-    /// Một khung chỉ thực hiện **yêu cầu cuối cùng**; `id` không có trong khung đó thì yêu cầu bị bỏ (không chờ). Widget
-    /// không nằm trong `ScrollView` nào thì không có gì để cuộn. Focus bằng Tab hay `focus*` tự xin việc này; giữa yêu cầu
-    /// tường minh này và yêu cầu do focus tự sinh, **lời gọi sau cùng** thắng theo thứ tự gọi API: gọi sau một `focus` cho
-    /// widget chưa có (yêu cầu focus đang chờ) thì focus vẫn được thực hiện ở khung kế tiếp nhưng không cuộn tới widget
-    /// đó; gọi trước `focus`/`focus_next`/`focus_prev` thì cuộn của focus thắng. Yêu cầu tường minh không bị đổi focus
-    /// (chuột, `blur`) huỷ, nhưng bị thao tác cuộn trực tiếp của người dùng đến sau nó và trước khung đó huỷ (nhấn hay kéo
-    /// thanh cuộn, con lăn hay phím mà một `ScrollView` nhận): người dùng vừa tự chọn chỗ xem.
+    /// A frame performs only the **last request**; if `id` is not in that frame the request is dropped (no waiting). A
+    /// widget inside no `ScrollView` has nothing to scroll. Focusing with Tab or `focus*` requests this itself; between
+    /// this explicit request and a focus-generated one, the **last call** wins in API call order: called after a
+    /// `focus` for a widget not yet present (focus request pending), the focus is still performed at the next frame but
+    /// that widget is not scrolled to; called before `focus`/`focus_next`/`focus_prev`, the focus scroll wins. The
+    /// explicit request is not cancelled by focus changes (mouse, `blur`), but is cancelled by a direct user scroll
+    /// action arriving after it and before that frame (pressing or dragging a scrollbar, a wheel or key that a
+    /// `ScrollView` takes): the user has just chosen where to look.
     pub fn scroll_into_view(&mut self, id: &WidgetId) {
         self.runtime
             .scroll_intent(ScrollIntent::ScrollIntoView(id.clone()));
         self.host.request_redraw();
     }
 
-    /// Experimental: Bỏ focus (không widget nào giữ focus); phím chỉ còn tới `Ui::on_key`. Yêu cầu cuộn do focus đang chờ
-    /// (Tab, `focus*` trước đó, chưa có khung) bị huỷ cùng focus; `scroll_into_view` tường minh vẫn giữ.
+    /// Experimental: Removes focus (no widget holds focus); keys only reach `Ui::on_key`. A pending focus-driven scroll
+    /// request (earlier Tab, `focus*`, no frame yet) is cancelled with focus; an explicit `scroll_into_view` is kept.
     pub fn blur(&mut self) {
         self.pending_focus.cancel();
         self.runtime.scroll_intent(ScrollIntent::Blur);
         dispatch::apply_focus(self.runtime, self.host, None);
     }
 
-    /// Experimental: Báo vùng (dp) của con trỏ nhập liệu cho cửa sổ gợi ý của IME. Chỉ chuyển xuống host
-    /// khi vùng khác vùng **cuối cùng thực sự gửi cho host**, dù do app hay do canvas đang focus gửi (một trạng
-    /// thái chung); lỗi (vùng không hữu hạn hoặc kích thước âm) không được ghi nhớ.
+    /// Experimental: Reports the area (dp) of the input caret for the IME candidate window. It is passed down to the
+    /// host only when it differs from the area **last actually sent to the host**, whether sent by the app or by the
+    /// focused canvas (one shared state); errors (a non-finite area or negative size) are not remembered.
     pub fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
         dispatch::report_ime_area(self.ime_area, self.host, area)
     }
 
-    /// Experimental: Ghi `text` vào clipboard ([`UiHost::set_clipboard_text`]), ví dụ từ nút "Chép" của app. Lỗi của host
-    /// trả nguyên: `TooLarge` khi dài hơn `MAX_CLIPBOARD_TEXT_BYTES` (engine), `Unavailable` khi host không có clipboard
-    /// (mặc định của trait). `Ok` chỉ nghĩa là host nhận lệnh: `Context` của engine áp nó sau sự kiện, bỏ nó khi cửa sổ không
-    /// focus, và không báo lỗi ghi của hệ điều hành. Không log `text`.
+    /// Experimental: Writes `text` to the clipboard ([`UiHost::set_clipboard_text`]), e.g. from an app's "Copy" button.
+    /// Host errors are returned as is: `TooLarge` when longer than `MAX_CLIPBOARD_TEXT_BYTES` (engine), `Unavailable`
+    /// when the host has no clipboard (the trait default). `Ok` only means the host accepted the command: the engine's
+    /// `Context` applies it after the event, drops it when the window is not focused, and does not report operating
+    /// system write errors. Do not log `text`.
     pub fn set_clipboard_text(&mut self, text: impl Into<String>) -> Result<(), ClipboardError> {
         self.host.set_clipboard_text(text.into())
     }
 
-    /// Experimental: Xin đọc clipboard ([`UiHost::request_clipboard_text`]). Câu trả lời tới [`Ui::on_platform_event`] bằng
-    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại; host trả lời muộn hơn (sau một sự kiện khác) thì câu trả lời
-    /// bị bỏ, không tới app. Gọi trong sự kiện có `exit` thì không có câu trả lời nào tới app. Engine chỉ đọc khi yêu cầu được gửi trong lúc xử lý một
-    /// phím hay nút chuột (kể cả `on_message` của một nút vừa được nhấp) và cửa sổ có focus; ngoài đó câu trả lời là
-    /// `Err(NotAllowed)`. Ngoại lệ: gọi trong lúc đang xử lý chính `ClipboardText` (ví dụ ở `on_platform_event` khi nhận câu
-    /// trả lời, ở `on_message` mà câu trả lời gây ra hay của callback canvas chạy đầu lượt đó, hay trong
-    /// [`UiApp::post`] với scope của `handle` đó) thì yêu cầu bị bỏ, không có câu trả lời nào (engine, và
-    /// [`FakeHost`](crate::testing::FakeHost) cũng vậy). Trong [`UiApp::post`] với scope cũ (không phải của lần `handle`
-    /// gần nhất), yêu cầu vẫn tới host nhưng câu trả lời không tới app. Nếu trong cùng sự kiện một ô nhập cũng xin (`Ctrl+V`, hay lần đọc xác
-    /// nhận của `Ctrl+X`), cả ô lẫn app nhận cùng câu trả lời (engine chỉ gửi một). Host không có clipboard (mặc định của
-    /// trait) không trả lời.
+    /// Experimental: Requests a clipboard read ([`UiHost::request_clipboard_text`]). The answer arrives at
+    /// [`Ui::on_platform_event`] as `PlatformEvent::ClipboardText` right after the current event; if the host answers
+    /// later (after another event) the answer is dropped and does not reach the app. If called in an event that has
+    /// `exit`, no answer reaches the app. The engine only reads when the request is sent while handling a key or mouse
+    /// button (including the `on_message` of a just-clicked button) and the window has focus; otherwise the answer is
+    /// `Err(NotAllowed)`. Exception: if called while handling `ClipboardText` itself (e.g. in `on_platform_event` on
+    /// receiving the answer, in an `on_message` caused by the answer or of a canvas callback run at the start of that
+    /// pass, or in [`UiApp::post`] with that `handle`'s scope), the request is dropped with no answer (engine, and
+    /// [`FakeHost`](crate::testing::FakeHost) too). In [`UiApp::post`] with a stale scope (not from the latest
+    /// `handle`), the request still reaches the host but the answer does not reach the app. If an input field also
+    /// requests in the same event (`Ctrl+V`, or the confirmation read of `Ctrl+X`), both the field and the app get the
+    /// same answer (the engine sends only one). A host with no clipboard (the trait default) does not answer.
     pub fn request_clipboard_text(&mut self) {
         *self.clipboard_asked = true;
         self.host.request_clipboard_text();
@@ -332,40 +345,41 @@ impl UiCx<'_> {
 // UiError
 // ---------------------------------------------------------------------------------------------
 
-/// Experimental: Lỗi khi dựng một khung (xem [`UiApp::last_error`]), hoặc khi đồng bộ chuyển trạng thái canvas
-/// không xong trong một sự kiện (xem [`UiApp::settle_error`]).
+/// Experimental: An error while building a frame (see [`UiApp::last_error`]), or when syncing canvas state transitions
+/// does not finish within an event (see [`UiApp::settle_error`]).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum UiError {
-    /// Cây `view` không hợp lệ (ví dụ trùng khóa trong cùng cha).
+    /// The `view` tree is invalid (e.g. duplicate keys under the same parent).
     Reconcile(ReconcileError),
-    /// Layout từ chối (ví dụ viewport không hữu hạn).
+    /// Layout refused (e.g. a non-finite viewport).
     Layout(LayoutError),
-    /// Vẽ lỗi (nhóm clip không hợp lệ).
+    /// Painting failed (invalid clip group).
     Paint(PaintError),
-    /// Chuyển trạng thái canvas do `Ui::on_message` gây ra lồng nhau quá `limit` tầng trong một sự kiện: app đổi focus
-    /// mãi (ví dụ mỗi `FocusGained` lại gọi `UiCx::focus` sang canvas khác, quay vòng). UI dừng đồng bộ thay vì treo;
-    /// phần chưa báo được báo ở sự kiện kế, và trong lúc đó phím, chữ, IME không tới canvas chưa nhận `FocusGained`.
+    /// Canvas state transitions caused by `Ui::on_message` nested more than `limit` levels deep in one event: the app
+    /// keeps changing focus (e.g. each `FocusGained` calls `UiCx::focus` on another canvas, in a cycle). The UI stops
+    /// syncing instead of hanging; what was not reported is reported at the next event, and meanwhile keys, text and
+    /// IME do not reach a canvas that has not received `FocusGained`.
     SettleLimit {
-        /// Số tầng tối đa (`MAX_SETTLE_DEPTH`).
+        /// The maximum number of levels (`MAX_SETTLE_DEPTH`).
         limit: usize,
     },
-    /// Danh sách ảo mô tả sai các hàng của nó (xem [`VirtualListError`]).
+    /// A virtual list describes its rows wrongly (see [`VirtualListError`]).
     VirtualList(VirtualListError),
 }
 
 impl fmt::Display for UiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Reconcile(e) => write!(f, "cây view không hợp lệ: {e}"),
-            Self::Layout(e) => write!(f, "layout lỗi: {e}"),
-            Self::Paint(e) => write!(f, "vẽ lỗi: {e}"),
+            Self::Reconcile(e) => write!(f, "invalid view tree: {e}"),
+            Self::Layout(e) => write!(f, "layout error: {e}"),
+            Self::Paint(e) => write!(f, "paint error: {e}"),
             Self::SettleLimit { limit } => write!(
                 f,
-                "chuyển trạng thái canvas do on_message gây ra lồng quá {limit} tầng trong một sự kiện \
-                 (app đổi focus mãi?)"
+                "canvas state transitions caused by on_message nested more than {limit} levels in one event \
+                 (app keeps moving focus?)"
             ),
-            Self::VirtualList(e) => write!(f, "danh sách ảo không hợp lệ: {e}"),
+            Self::VirtualList(e) => write!(f, "invalid virtual list: {e}"),
         }
     }
 }
@@ -406,57 +420,61 @@ impl From<VirtualListError> for UiError {
     }
 }
 
-/// Experimental: Bộ đếm tất định của **một** khung: lần `RedrawRequested` gần nhất của [`UiApp`] (đọc qua
-/// [`UiApp::frame_stats`]). Mọi trường là số đếm công việc (không phải thời gian), nên hai lần chạy cùng chuỗi sự kiện
-/// cho cùng giá trị; dùng được làm cổng trong test. Trường mới có thể được thêm (`#[non_exhaustive]`).
+/// Experimental: Deterministic counters of **one** frame: the latest `RedrawRequested` of [`UiApp`] (read through
+/// [`UiApp::frame_stats`]). Every field is a count of work (not time), so two runs of the same event sequence
+/// give the same values; usable as gates in tests. New fields may be added (`#[non_exhaustive]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct UiFrameStats {
-    /// Số lần `Ui::view` chạy trong khung (0 hoặc 1).
+    /// How many times `Ui::view` ran in the frame (0 or 1).
     pub view_calls: u64,
-    /// Số lần dựng lại **thành công** (`view → reconcile → layout` đã chốt) trong khung (0 hoặc 1). Dựng lỗi (trùng
-    /// khoá, viewport hỏng) có `view_calls = 1` nhưng `rebuilds = 0`. Lần áp thứ hai của danh sách ảo lỗi (E3, xem
-    /// [`UiApp::last_error`]) vẫn là 1: khung được chốt trên lần áp đầu.
+    /// Number of **successful** rebuilds (`view → reconcile → layout` committed) in the frame (0 or 1). A failed build
+    /// (duplicate key, broken viewport) has `view_calls = 1` but `rebuilds = 0`. A failing second virtual list apply
+    /// (E3, see [`UiApp::last_error`]) is still 1: the frame is committed on the first apply.
     pub rebuilds: u64,
-    /// Số widget của cây mà `reconcile` đã áp, cộng qua **mọi lần áp** của khung (`applies`): lần áp của dựng lại, và
-    /// lần áp mà danh sách ảo cần để dựng hàng mới, kể cả ở khung chỉ cuộn không gọi `view` (kéo con trượt xa: `applies`
-    /// 1, `view_calls` 0, trường này bằng số widget của cây đã mở rộng). 0 khi khung không áp lần nào: chỉ vẽ lại, chỉ
-    /// layout lại mà hàng đang có còn phủ vùng nhìn, hay lỗi trước khi áp (E1, E2). Ba trường kế cũng đếm theo lần áp như
-    /// vậy.
+    /// Number of tree widgets that `reconcile` applied, summed over **every apply** of the frame (`applies`): the
+    /// rebuild's apply, and the apply a virtual list needs to build new rows, even in a scroll-only frame that does not
+    /// call `view` (dragging the thumb far: `applies` 1, `view_calls` 0, this field equals the widget count of the
+    /// expanded tree). 0 when the frame applied nothing: repaint only, relayout only where existing rows still cover
+    /// the viewport, or an error before apply (E1, E2). The next three fields also count per apply like this.
     pub nodes_reconciled: u64,
-    /// Số nút **cấp mới** trong các lần áp của khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi
-    /// loại) là một, kể cả hàng danh sách ảo mới vào dải được dựng. Cây không đổi thì bằng 0 (runtime không bị sao chép,
-    /// widget còn lại giữ nút của nó).
+    /// Number of **newly allocated** nodes in the frame's applies: each widget that newly appears or is reset (changed
+    /// kind, or an ancestor changed kind) counts as one, including a virtual list row newly in the built range. 0 when
+    /// the tree is unchanged (the runtime is not copied, remaining widgets keep their nodes).
     pub node_allocs: u64,
-    /// Số nút **giữ đời** mà các lần áp của khung đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017
-    /// QĐ-2). Nút mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi khung không áp lần nào.
+    /// Number of **surviving** nodes for which the frame's applies compared old and new elements to produce
+    /// invalidation bits (ADR 0017 QĐ-2). New or reset nodes are not compared (they get
+    /// `STRUCTURE | LAYOUT | PAINT`). 0 when the frame applied nothing.
     pub nodes_classified: u64,
-    /// Số đời nút kết thúc trong các lần áp của khung: widget bị gỡ (kể cả hàng danh sách ảo rời dải được dựng khi cuộn),
-    /// cộng widget bị đặt lại (đời cũ của nó). 0 khi khung không áp lần nào.
+    /// Number of node lifetimes ended in the frame's applies: removed widgets (including virtual list rows leaving the
+    /// built range on scroll), plus reset widgets (their old lifetime). 0 when the frame applied nothing.
     pub nodes_removed: u64,
-    /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ). Nguồn bit: lần dựng lại của khung;
-    /// và, so với lần vẽ thành công gần nhất:
-    /// - state của widget (`WidgetState`);
-    /// - khung chữ của `TextInput` (cuộn ngang, pha nhấp nháy) và khung vùng của `TextArea` (cuộn ngang và dọc, pha nhấp
-    ///   nháy), kể cả khi ô bắt đầu hay thôi có khung;
-    /// - môi trường, trên mọi nút: theme, viewport, tỉ lệ, thế hệ chữ;
-    /// - focus của cửa sổ, trên nút đang focus và mọi canvas.
+    /// Number of tree nodes carrying each invalidation bit in the frame (fixed right before painting). Bit sources: the
+    /// frame's rebuild; and, compared with the latest successful paint:
+    /// - widget state (`WidgetState`);
+    /// - the text frame of `TextInput` (horizontal scroll, blink phase) and the region frame of `TextArea` (horizontal
+    ///   and vertical scroll, blink phase), including when a field starts or stops having a frame;
+    /// - environment, on every node: theme, viewport, scale, text generation;
+    /// - window focus, on the focused node and every canvas.
     ///
-    /// Chưa có lần vẽ nào để so (khung đầu, sau một lần vẽ lỗi hay một khung vẽ trên layout cũ vì lần dựng khung lỗi) thì
-    /// mọi nút mang đủ bit. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây chạy khi dựng
-    /// lại hay khi có yêu cầu layout lại (cuộn), như trước U-R2.
+    /// With no paint to compare against (first frame, after a failed paint, or a frame painted on an old layout because
+    /// the frame build failed), every node carries all bits. **Not yet** used to skip work: each `RedrawRequested`
+    /// still paints the whole tree, and whole-tree layout runs on rebuild or when there is a relayout request (scroll),
+    /// as before U-R2.
     pub bit_counts: InvalidationCounts,
-    /// Số lượt layout cả cây trong khung: nhiều nhất 2 (lần hai khi một yêu cầu cuộn vào tầm nhìn đổi độ lệch, hay khi danh
-    /// sách ảo phải dựng thêm hàng sau lượt đầu); 0 khi khung chỉ vẽ lại hoặc dựng lỗi.
+    /// Number of whole-tree layout passes in the frame: at most 2 (a second when a scroll-into-view request changes an
+    /// offset, or when a virtual list must build more rows after the first pass); 0 when the frame only repaints or
+    /// the build failed.
     pub layout_passes: u64,
-    /// Số lần áp cây vào runtime (`reconcile`) trong khung: nhiều nhất 2. Không có danh sách ảo thì là 1 khi dựng lại, 0 khi
-    /// không; danh sách ảo thêm một lần khi phải dựng hàng khác (cuộn, hay vùng nhìn khác dự đoán).
+    /// Number of times the tree was applied to the runtime (`reconcile`) in the frame: at most 2. Without a virtual
+    /// list it is 1 on rebuild, 0 otherwise; a virtual list adds one when it must build other rows (scroll, or a
+    /// viewport different from the predicted one).
     pub applies: u64,
-    /// Số lời gọi closure `row` của các danh sách ảo kể từ khung trước (gồm lời gọi khi xử lý phím giữa hai khung).
+    /// Number of virtual list `row` closure calls since the previous frame (including key handling between frames).
     pub row_calls: u64,
-    /// Số lời gọi closure `key_of` của các danh sách ảo kể từ khung trước, kể cả lúc quét.
+    /// Number of virtual list `key_of` closure calls since the previous frame, including during scans.
     pub key_of_calls: u64,
-    /// Số lần quét `key_of` để tìm lại mục hoạt động của một danh sách ảo kể từ khung trước.
+    /// Number of `key_of` scans to find a virtual list's active item again since the previous frame.
     pub virtual_key_scans: u64,
 }
 
@@ -815,12 +833,13 @@ struct Committed {
     error: Option<UiError>,
 }
 
-/// Experimental: Sự kiện engine mà một lời gọi [`UiApp::handle`] đã xử lý, do chính `handle` đó trả về (mỗi lần `handle`
-/// một giá trị mới). [`UiApp::post`] nhận nó để biết thông điệp thuộc sự kiện nào: lần xin đọc clipboard của app trong
-/// `post` chỉ được ghi nhận khi scope là của lần `handle` **gần nhất** của **chính** `UiApp` đó (xem [`UiApp::post`]):
-/// scope mang định danh của `UiApp` đã trả nó, nên scope của một `UiApp` khác không bao giờ được nhận, dù cùng số sự kiện.
+/// Experimental: The engine event that a [`UiApp::handle`] call processed, returned by that very `handle` (a new value
+/// per `handle`). [`UiApp::post`] takes it to know which event a message belongs to: the app's clipboard read request
+/// in `post` is only recorded when the scope is from the **latest** `handle` of **that same** `UiApp` (see
+/// [`UiApp::post`]): a scope carries the identity of the `UiApp` that returned it, so another `UiApp`'s scope is never
+/// accepted, even with the same event number.
 ///
-/// Không có hàm dựng công khai, nên `post` chỉ gọi được với scope mà một `handle` đã trả:
+/// There is no public constructor, so `post` can only be called with a scope that a `handle` returned:
 ///
 /// ```compile_fail,E0451
 /// let _ = macon_ui::app::EventScope { instance: 0, event: 0 };
@@ -837,76 +856,91 @@ pub struct EventScope {
 /// vòng sau 2^64 lần tạo). `Relaxed` đủ: chỉ cần mỗi lần lấy một giá trị khác, không cần thứ tự với bộ nhớ khác.
 static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 
-/// Experimental: Chạy một [`Ui`] trên vòng lặp của engine: cài `engine::platform::App`.
+/// Experimental: Runs a [`Ui`] on the engine loop: implements `engine::platform::App`.
 ///
-/// Lõi là [`UiApp::handle`], nhận `&mut dyn UiHost` nên test được bằng
-/// [`FakeHost`](crate::testing::FakeHost) mà không cần cửa sổ, font hay GPU. Quy tắc:
-/// - `Resized` lưu kích thước và hệ số tỉ lệ (tỉ lệ không hữu hạn hoặc không dương bị bỏ, giữ tỉ lệ cũ), đánh
-///   dấu dựng lại, xin **một** khung (rồi chuyển cho
-///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`). Kích thước có chiều bằng 0 (cửa sổ
-///   thu nhỏ) tới app nguyên vẹn, nhưng layout giữ vùng nhìn khác rỗng gần nhất: focus, chữ đang soạn, vị trí cuộn còn
-///   nguyên và canvas không nhận `Resized` cỡ 0 vì việc thu nhỏ;
-/// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
-/// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
-///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
-///   `on_platform_event`. Hover, nhấn, focus đổi thì xin khung mà không dựng lại `view`, trừ phím: mọi lần
-///   nhấn phím gọi `on_key` (cần `&mut self`) nên đánh dấu dựng lại, kể cả Tab chỉ đổi focus; `on_key` trả
-///   [`EventFlow::Handled`] thì UI xin **một** khung (phím tắt thường đổi trạng thái), trả `Continue` thì
-///   không (phím đi tiếp theo thứ tự ở `dispatch`; app tự xin khung nếu đã đổi trạng thái); ngoại lệ duy nhất: phím mà một
-///   `ScrollView` dùng (mũi tên, PageUp/PageDown, Home/End) chỉ xin khung layout/paint, không dựng lại `view`, trừ khi
-///   `on_key` tự đánh dấu (`UiCx::invalidate`, `request_redraw*`) hay cờ dựng lại đã có sẵn;
-/// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
-///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
-/// - canvas nhận sự kiện của nó qua `Canvas::on_event` (mục "Canvas" ở `dispatch`): thông điệp nó trả về đi qua
-///   `on_message` như thông điệp widget khác. Mọi lần gọi bộ nhận của canvas đi qua **một** cổng (bảng thứ tự ở
-///   `changes/U-CANVAS.md`): bộ nhận được gọi cho **một** sự kiện, rồi `on_message` của thông điệp nó trả chạy ngay,
-///   trước khi bộ nhận nào được gọi lần nữa. Chuyển trạng thái của canvas (focus, hover, capture) được báo ngay trong
-///   sự kiện gây ra nó, từng cái một, kể cả đổi do `on_message` (sau **mỗi** `on_message` UI đồng bộ ngay, trước thông
-///   điệp kế trong lô; tối đa `MAX_SETTLE_DEPTH` tầng lồng nhau, vượt thì [`UiApp::settle_error`]); phím, chữ, IME,
-///   sự kiện con trỏ và `WindowFocus` của canvas được giao **sau** khi mọi chuyển trạng thái đang chờ đã giao và
-///   `on_message` của chúng đã chạy, tới đích tính lúc giao (phím, chữ, IME: theo focus; con trỏ: chủ capture, đích hover
-///   hay điểm, không theo focus); `Resized` của một khung và chuyển trạng thái do chốt khung đó được báo **sau** khi khung
-///   được vẽ (`paint` rồi `draw`) và trước khi `handle` trả về, tức trước khung kế;
-/// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI (hạn nhấp đúp, nhấp nháy con trỏ của ô nhập văn
-///   bản, kể cả hẹn nhấp nháy đã huỷ mà host báo đã bắn: sự kiện tới muộn của nó bị bỏ);
-/// - ô nhập văn bản (`TextInput`, U8b): phím, chữ, IME, nhấn và kéo chuột tới nó đi qua cùng cổng giao với canvas (không
-///   tới `on_platform_event`); `on_change` chỉ phát khi chuỗi đã chốt đổi. Trước mỗi lần vẽ `UiApp` dựng khung đã vẽ của
-///   các ô (một lần đo bằng `UiHost::caret_metrics`); sau khi vẽ, hộp con trỏ của ô đang focus (cắt vào vùng thấy được) được
-///   báo làm vùng IME khi nó đổi. Cuối mỗi `handle`/`post`, con trỏ nhấp nháy được đồng bộ: **một** hẹn giờ nội bộ khi và
-///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus khi IME đang soạn thì chữ dở
-///   được chốt vào chính nó và phiên IME bị kết thúc ([`UiHost::set_ime_allowed`]); nếu code app đã chạy sau lần `view` được
-///   dựng gần nhất thì chữ được chốt sau lần dựng lại (chèn vào giá trị mới), không đè giá trị app vừa đặt;
-/// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
-/// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
-///   có thể đã đổi trạng thái);
-/// - cuộn (`PlatformEvent::Scroll`) trên thanh tab hay `ScrollView` còn cuộn được do UI xử lý (xem `dispatch`), không tới
-///   app; độ lệch cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view` (danh sách ảo: hàng mới vào vùng nhìn được
-///   dựng từ closure `row` của nó);
-/// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
-///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
-///   [`UiApp::last_error`]. Ngoại lệ duy nhất (E3): khi lần áp **thứ hai** mà danh sách ảo cần sau bước cuộn vào tầm nhìn bị
-///   từ chối, khung không giữ khung tốt trước mà được **chốt** trên lần áp đầu của chính nó (xem
-///   [`last_error`](Self::last_error)). Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
-/// - đầu mỗi `handle`, `UiApp` đọc [`UiHost::text_generation`] một lần: giá trị khác lần đọc trước (font hoặc họ generic
-///   của engine đã đổi) thì đánh dấu dựng lại và xin một khung, rồi đưa thế hệ chữ vào [`PaintInput::text_generation`]
-///   (hàng K6 của khoá bộ nhớ đệm canvas). Chỉ đọc ở đây nên một lần đổi font được thấy **ở lần `handle` kế tiếp**
-///   (bất kỳ sự kiện nào). Đường đổi font của engine (`Context::set_font_config`, `load_font`, `set_generic`) chỉ có trong
-///   `App::event`, tức luôn nằm trong một sự kiện: đổi TRƯỚC khi gọi `handle` của sự kiện đó thì thấy ngay ở sự kiện đó;
-///   đổi SAU `handle` thì app tự gọi `Context::request_redraw` để có khung ngay (`RedrawRequested` cũng đi qua `handle`),
-///   nếu không thì thấy ở sự kiện kế bất kỳ.
+/// The core is [`UiApp::handle`], which takes `&mut dyn UiHost` and so is testable with
+/// [`FakeHost`](crate::testing::FakeHost) without a window, font or GPU. Rules:
+/// - `Resized` stores the size and scale factor (a non-finite or non-positive scale is discarded, keeping the old one),
+///   marks for rebuild, requests **one** frame (then forwards to
+///   [`Ui::on_platform_event`] so the app knows when things start, e.g. to get a `Proxy`). A size with a zero dimension
+///   (minimized window) reaches the app unchanged, but layout keeps the last non-empty viewport: focus, composing
+///   text and scroll positions are preserved and canvases do not get a size-0 `Resized` because of minimizing;
+/// - widget messages go through [`Ui::on_message`]: a whole batch in one event produces only **one** frame;
+/// - input (pointer, keys, text, IME) goes into the widget tree first, in the order at `dispatch`; messages widgets
+///   emit go through `on_message`; app-level shortcuts through [`Ui::on_key`]; only what widgets do not take reaches
+///   `on_platform_event`. Hover, press and focus changes request a frame without rebuilding `view`, except keys: every
+///   key press calls `on_key` (needs `&mut self`) and so marks for rebuild, even a Tab that only changes focus; if
+///   `on_key` returns [`EventFlow::Handled`] the UI requests **one** frame (shortcuts usually change state), if it
+///   returns `Continue` it does not (the key proceeds in the order at `dispatch`; the app requests a frame itself if
+///   it changed state); the only exception: a key that a
+///   `ScrollView` uses (arrows, PageUp/PageDown, Home/End) only requests a layout/paint frame, without rebuilding
+///   `view`, unless `on_key` marked it itself (`UiCx::invalidate`, `request_redraw*`) or the rebuild flag was already
+///   set;
+/// - `Woken` and `Frame` only reach `on_platform_event` and do NOT request a frame; `FocusChanged` goes there too, and
+///   the UI remembers the window focus state (requests a frame on change, since the focus ring is drawn differently),
+///   and cancels capture on focus loss;
+/// - a canvas gets its events through `Canvas::on_event` (section "Canvas" at `dispatch`): messages it returns go
+///   through `on_message` like other widget messages. Every call to a canvas receiver goes through **one** gate (the
+///   order table in `changes/U-CANVAS.md`): the receiver is called for **one** event, then the `on_message` of the
+///   message it returned runs immediately, before any receiver is called again. Canvas state transitions (focus,
+///   hover, capture) are reported within the event causing them, one by one, including changes made by `on_message`
+///   (after **each** `on_message` the UI syncs at once, before the next message in the batch; at most
+///   `MAX_SETTLE_DEPTH` nesting levels, beyond that [`UiApp::settle_error`]); keys, text, IME, pointer events and
+///   canvas `WindowFocus` are delivered **after** all pending state transitions have been delivered and their
+///   `on_message` has run, to the target computed at delivery time (keys, text, IME: by focus; pointer: capture owner,
+///   hover or point target, not by focus); a frame's `Resized` and state transitions caused by committing that frame
+///   are reported **after** the frame is drawn (`paint` then `draw`) and before `handle` returns, i.e. before the next
+///   frame;
+/// - `Timer(id)` reaches the app only when `id` is not an internal UI timer (double-click deadline, text field caret
+///   blink, including a cancelled blink timer the host reports as fired: its late event is dropped);
+/// - text input fields (`TextInput`, U8b): keys, text, IME, mouse press and drag to them go through the same delivery
+///   gate as canvases (they do not reach `on_platform_event`); `on_change` only fires when the committed string
+///   changes. Before each paint `UiApp` builds the painted frames of the fields (one measurement with
+///   `UiHost::caret_metrics`); after painting, the caret box of the focused field (clipped to the visible area) is
+///   reported as the IME area when it changes. At the end of each `handle`/`post`, the caret blink is synced: **one**
+///   internal timer if and only if a field is focused and the window has focus (the old timer is cancelled before a
+///   new one is created); when a field loses focus while IME is composing, the unfinished text is committed into that
+///   same field and the IME session ends ([`UiHost::set_ime_allowed`]); if app code has run since the latest `view`
+///   was built, the text is committed after the rebuild (inserted into the new value), without overwriting the value
+///   the app just set;
+/// - `CloseRequested` exits unless `on_platform_event` returns [`EventFlow::Handled`];
+/// - every event forwarded to the app marks `view` for rebuild at the next frame (the app has `&mut self` so it
+///   may have changed state);
+/// - scroll (`PlatformEvent::Scroll`) on a tab bar or a `ScrollView` that can still scroll is handled by the UI (see
+///   `dispatch`) and does not reach the app; a scroll offset change only makes the next frame relay out, without
+///   rebuilding `view` (virtual list: new rows entering the viewport are built from its `row` closure);
+/// - `RedrawRequested` rebuilds (`view`, `reconcile`, `layout`) when marked, always `paint`s and, when
+///   [`with_draw`](Self::with_draw) is `true` (the default), `draw`s exactly once. If the build fails, the frame keeps
+///   the tree, layout and runtime state (including capture) of the last good frame (or empty) and the error is in
+///   [`UiApp::last_error`]. The only exception (E3): when the **second** apply a virtual list needs after the
+///   scroll-into-view step is rejected, the frame does not keep the previous good frame but is **committed** on its
+///   own first apply (see [`last_error`](Self::last_error)). A paint error (`UiError::Paint`) lives only until the
+///   next successfully painted frame;
+/// - at the start of each `handle`, `UiApp` reads [`UiHost::text_generation`] once: a value different from the previous
+///   read (the engine's fonts or generic families changed) marks for rebuild and requests a frame, then passes the
+///   text generation into [`PaintInput::text_generation`] (row K6 of the canvas cache key). It is only read here, so a
+///   font change is seen **at the next `handle`** (any event). The engine's font change path
+///   (`Context::set_font_config`, `load_font`, `set_generic`) exists only in `App::event`, i.e. always inside an
+///   event: changed BEFORE that event's `handle` call it is seen at that very event;
+///   changed AFTER `handle`, the app calls `Context::request_redraw` itself to get a frame right away
+///   (`RedrawRequested` also goes through `handle`), otherwise it is seen at whatever event comes next.
 ///
-/// - chép, cắt, dán trong ô nhập (`Ctrl+C`/`X`/`V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`): `UiApp` làm việc mà ô
-///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). Câu trả lời `ClipboardText` của
-///   một lần xin đọc phải tới **ngay sau** sự kiện đã xin (một lời gọi `handle` cùng các [`post`](Self::post) với scope nó
-///   trả là một sự kiện, như một `App::event`), trước mọi sự kiện khác, như engine; tới sau một sự kiện khác (input, hẹn giờ, đổi
-///   focus, IME...) thì nó bị **bỏ**: không dán, cắt không xoá (cắt chỉ còn là chép), không tới app. `UiApp` không hỗ trợ host trả lời muộn. Đổi host
-///   (chạy lại trên engine mới) và `exit` bỏ lần xin đang chờ. Dán: câu trả lời tới ô đã xin như chữ đã chốt (cùng cổng với
-///   IME chốt chữ: đúng **đời** ô đã xin, ô vẫn đang focus, không vô hiệu, cửa sổ có focus). Cắt: ghi rồi xin đọc lại trong
-///   cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp từng byte với chuỗi đã ghi (ô vẫn qua cổng đó, vùng
-///   chọn chưa đổi), không thì cắt chỉ là chép. Câu trả lời tới `on_platform_event` chỉ khi app đã xin trong sự kiện đó qua
-///   [`UiCx::request_clipboard_text`]. Luật đầy đủ ở mục "Clipboard" của [`crate::widgets::text_input`].
+/// - copy, cut, paste in input fields (`Ctrl+C`/`X`/`V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`): `UiApp` does
+///   what the field asks on the host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). The
+///   `ClipboardText` answer to a read request must arrive **right after** the requesting event (one `handle` call plus
+///   the [`post`](Self::post)s with the scope it returned are one event, like one `App::event`), before any other
+///   event, as in the engine; if it arrives after another event (input, timer, focus change, IME...) it is
+///   **dropped**: no paste, cut does not delete (cut is just copy), nothing reaches the app. `UiApp` does not support
+///   a host that answers late. Changing host (rerunning on a new engine) and `exit` drop the pending request. Paste:
+///   the answer reaches the requesting field as committed text (same gate as IME commit: exactly the field **lifetime**
+///   that asked, field still focused, not disabled, window has focus). Cut: writes then requests a read back in the
+///   same event; the selection is only deleted when the answer is `Ok` and matches the written string byte for byte
+///   (the field still passes that gate, selection unchanged), otherwise cut is just copy. The answer reaches
+///   `on_platform_event` only when the app requested in that event via
+///   [`UiCx::request_clipboard_text`]. The full rules are in the "Clipboard" section of
+///   [`crate::widgets::text_input`].
 ///
-/// Không đổi tiêu đề cửa sổ sau khi mở (xem [`run`]).
+/// Does not change the window title after opening (see [`run`]).
 pub struct UiApp<A: Ui> {
     app: A,
     runtime: UiRuntime,
@@ -989,7 +1023,7 @@ pub struct UiApp<A: Ui> {
     legacy_rebuild: bool,
 }
 
-/// Dựng [`Env`] từ các trường rời của `UiApp` (mượn tách nhau nên `self.app` vẫn dùng được).
+/// Builds an [`Env`] from the separate fields of `UiApp` (borrowed separately so `self.app` stays usable).
 macro_rules! env {
     ($app:expr, $host:expr) => {
         Env {
@@ -1023,8 +1057,8 @@ impl<A: Ui> UiApp<A>
 where
     A::Msg: Clone + 'static,
 {
-    /// Experimental: Bọc `app`. Kích thước ban đầu `0 x 0`, tỉ lệ 1; khung đầu được dựng ở
-    /// `RedrawRequested` đầu tiên.
+    /// Experimental: Wraps `app`. The initial size is `0 x 0`, scale 1; the first frame is built at the first
+    /// `RedrawRequested`.
     pub fn new(app: A) -> Self {
         Self {
             app,
@@ -1071,31 +1105,32 @@ where
         }
     }
 
-    /// Experimental: `false`: chỉ không gọi `host.draw`, tức không gửi `DisplayList` tới bộ vẽ; `view`, `layout`
-    /// và `paint` vẫn chạy (danh sách vẫn được dựng rồi bỏ). Dùng cho test headless thật không cần GPU.
-    /// Mặc định `true`.
+    /// Experimental: `false`: only skips calling `host.draw`, i.e. the `DisplayList` is not sent to the renderer;
+    /// `view`, `layout` and `paint` still run (the list is still built then discarded). Used for truly headless tests
+    /// that need no GPU. Default `true`.
     #[must_use]
     pub fn with_draw(mut self, present: bool) -> Self {
         self.present = present;
         self
     }
 
-    /// Experimental: Đổi hợp phím thoát focus (mặc định `Ctrl+Shift+F6`): chuyển focus sang widget focus được
-    /// kế tiếp nằm ngoài cây con của widget đang focus, hoặc bỏ focus nếu không còn ai. Là lối thoát khi một
-    /// widget giữ Tab (WCAG 2.1.2). `None` tắt hợp phím này (app nên có lối thoát khác).
+    /// Experimental: Changes the focus-escape key combination (default `Ctrl+Shift+F6`): moves focus to the next
+    /// focusable widget outside the subtree of the focused widget, or removes focus if there is none left. It is the
+    /// way out when a widget keeps Tab (WCAG 2.1.2). `None` turns this combination off (the app should have another
+    /// way out).
     #[must_use]
     pub fn with_focus_escape(mut self, chord: Option<KeyChord>) -> Self {
         self.input.focus_escape = chord;
         self
     }
 
-    /// Experimental: Ứng dụng bên trong.
+    /// Experimental: The inner application.
     pub fn app(&self) -> &A {
         &self.app
     }
 
-    /// Experimental: Ứng dụng bên trong, có thể sửa. Coi như trạng thái sẽ đổi: `view` được dựng lại ở
-    /// khung kế tiếp (chưa tự xin khung).
+    /// Experimental: The inner application, mutable. State is assumed to be about to change: `view` is rebuilt at
+    /// the next frame (no frame is requested yet).
     pub fn app_mut(&mut self) -> &mut A {
         self.dirty = true;
         self.view_stale = true;
@@ -1133,32 +1168,32 @@ where
         dispatch::host_replaced(&mut self.runtime, &mut self.input);
     }
 
-    /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
-    /// lấy lại trạng thái app sau một lần chạy test (xem [`run_scripted`](crate::testing::run_scripted)).
+    /// Experimental: Returns the inner application, discarding the rest of `UiApp` (runtime, layout, built tree). Used
+    /// to get the app state back after a test run (see [`run_scripted`](crate::testing::run_scripted)).
     pub fn into_app(self) -> A {
         self.app
     }
 
-    /// Experimental: Runtime giữ state widget.
+    /// Experimental: The runtime holding widget state.
     pub fn runtime(&self) -> &UiRuntime {
         &self.runtime
     }
 
-    /// Experimental: Layout của khung đã dựng gần nhất (rỗng trước khung đầu).
+    /// Experimental: The layout of the most recently built frame (empty before the first frame).
     pub fn layout(&self) -> &LayoutTree {
         &self.layout
     }
 
-    /// Experimental: Số lần nhấp liên tiếp của lần nhấn nút chính gần nhất (xem `dispatch`: hẹn giờ 500 ms);
-    /// 0 nếu chưa nhấn lần nào.
+    /// Experimental: The consecutive click count of the latest primary button press (see `dispatch`: 500 ms timer);
+    /// 0 if never pressed.
     pub fn click_count(&self) -> u32 {
         self.runtime.canvas_life().click_count()
     }
 
-    /// Experimental: Widget người dùng với tới được ở khung đã dựng gần nhất: nhận click hoặc focus, không vô hiệu,
-    /// vùng thấy được không rỗng (hộp giao clip giao **cửa sổ**: widget nằm hoàn toàn ngoài cửa sổ không có mặt, trong
-    /// modal hay không), và nằm trong **phạm vi modal** (khi có modal: chỉ cây con của modal trên cùng; widget bên dưới
-    /// modal không có mặt), theo thứ tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
+    /// Experimental: Widgets the user can reach in the most recently built frame: taking click or focus, not disabled,
+    /// with a non-empty visible area (box intersected with clip and with the **window**: a widget entirely outside the
+    /// window is absent, modal or not), and within the **modal scope** (with a modal: only the topmost modal's subtree;
+    /// widgets below the modal are absent), in tree order. Used with [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.index.interactive_ids()
     }
@@ -1175,13 +1210,13 @@ where
         self.index.splitter_axis(id)
     }
 
-    /// Experimental: Số lần `Ui::view` đã được gọi.
+    /// Experimental: How many times `Ui::view` has been called.
     pub fn view_count(&self) -> usize {
         self.view_count
     }
 
-    /// Experimental: Bộ đếm của lần `RedrawRequested` gần nhất (mặc định toàn 0 trước khung đầu). Mỗi
-    /// `RedrawRequested` đặt lại chúng trước khi dựng khung.
+    /// Experimental: Counters of the latest `RedrawRequested` (all 0 by default before the first frame). Each
+    /// `RedrawRequested` resets them before building the frame.
     pub fn frame_stats(&self) -> UiFrameStats {
         self.stats
     }
@@ -1228,36 +1263,40 @@ where
         crate::paint::paint_traced(tree, &self.layout, &self.runtime, &input)
     }
 
-    /// Experimental: Lỗi của khung vừa vẽ (`None` nếu khung đó dựng và vẽ thành công). Lỗi dựng khung (`Reconcile`,
-    /// `Layout`) giữ nguyên tới lần dựng khung thành công kế tiếp (trong lúc đó khung vẽ cây dự phòng): dựng lại `view`,
-    /// hoặc chỉ layout lại cây dự phòng khi độ lệch cuộn đổi (U7); khung không dựng gì (chỉ đổi hover) không xoá nó. Lỗi
-    /// vẽ (`Paint`) mất ngay khi một khung vẽ thành công, kể cả khung không dựng lại `view` (ví dụ chỉ đổi hover).
+    /// Experimental: The error of the frame just painted (`None` if that frame built and painted successfully). Frame
+    /// build errors (`Reconcile`, `Layout`) persist until the next successful frame build (meanwhile frames paint the
+    /// fallback tree): rebuilding `view`, or only relaying out the fallback tree when a scroll offset changes (U7); a
+    /// frame that builds nothing (hover change only) does not clear it. A paint error (`Paint`) goes away as soon as a
+    /// frame paints successfully, even one that does not rebuild `view` (e.g. only a hover change).
     ///
-    /// Lỗi của danh sách ảo ([`crate::widgets::virtual_list`]: khoá trùng giữa các hàng vừa dựng, `UiError::Reconcile`, hay
-    /// `key_of` lệch `row`, [`UiError::VirtualList`]) là lỗi dựng khung như trên, với ba trường hợp:
-    /// - E1, E2: các hàng bị từ chối khi được kiểm trước lần áp đầu, ở khung dựng lại (E1) hay khung chỉ cuộn (E2): không lần
-    ///   áp nào chạy, khung giữ cây, layout, chỉ mục input và runtime của khung tốt trước, như mọi lỗi dựng.
-    /// - E3: lần áp đầu đã thành công, rồi sau layout và bước cuộn vào tầm nhìn (End, kéo con trượt, `scroll_into_view`) danh
-    ///   sách cần dựng thêm hàng và lần áp **thứ hai** bị từ chối. Khung **được chốt** trên lần áp đầu: cây đã mở rộng của lần
-    ///   đó, layout đầu và chỉ mục của nó; độ lệch cuộn mà bước cuộn vừa ghi được trả về độ lệch của layout đó, và yêu cầu cuộn
-    ///   bị bỏ. Lỗi vẫn nằm ở đây dù khung đã chốt (khung dựng lại gặp E3 vẫn tính vào [`UiFrameStats::rebuilds`]), và hàng
-    ///   thấy được nằm ngoài dải của lần áp đầu để trống. Khung kế tiếp chạy theo đường thường: cần lại dải có lỗi thì lỗi
-    ///   E1/E2, không thì xoá lỗi.
+    /// Virtual list errors ([`crate::widgets::virtual_list`]: duplicate keys among the just-built rows,
+    /// `UiError::Reconcile`, or `key_of` disagreeing with `row`, [`UiError::VirtualList`]) are frame build errors as
+    /// above, with three cases:
+    /// - E1, E2: the rows are rejected when checked before the first apply, in a rebuild frame (E1) or a scroll-only
+    ///   frame (E2): no apply runs, the frame keeps the tree, layout, input index and runtime of the previous good
+    ///   frame, like any build error.
+    /// - E3: the first apply succeeded, then after layout and the scroll-into-view step (End, thumb drag,
+    ///   `scroll_into_view`) the list needs to build more rows and the **second** apply is rejected. The frame **is
+    ///   committed** on the first apply: that apply's expanded tree, its first layout and index; the scroll offset the
+    ///   scroll step just wrote is reverted to that layout's offset, and the scroll request is dropped. The error still
+    ///   stays here although the frame was committed (a rebuild frame hitting E3 still counts in
+    ///   [`UiFrameStats::rebuilds`]), and visible rows outside the range of the first apply are left empty. The next
+    ///   frame runs the normal path: if it needs the faulty range again it errors E1/E2, otherwise the error clears.
     pub fn last_error(&self) -> Option<&UiError> {
         self.last_error.as_ref()
     }
 
-    /// Experimental: Lỗi đồng bộ của lần [`handle`](Self::handle) hay [`post`](Self::post) gần nhất:
-    /// [`UiError::SettleLimit`] nếu chuyển trạng thái canvas do `on_message` gây ra lồng quá giới hạn và còn việc chưa
-    /// báo (app đổi focus mãi); `None` nếu lần đó đồng bộ xong. Khác [`last_error`](Self::last_error) (nói về khung):
-    /// mỗi lần `handle`/`post` đặt lại giá trị này.
+    /// Experimental: The sync error of the latest [`handle`](Self::handle) or [`post`](Self::post):
+    /// [`UiError::SettleLimit`] if canvas state transitions caused by `on_message` nested past the limit and work
+    /// remains unreported (the app keeps changing focus); `None` if that call finished syncing. Unlike
+    /// [`last_error`](Self::last_error) (about frames): each `handle`/`post` resets this value.
     pub fn settle_error(&self) -> Option<&UiError> {
         self.settle_error.as_ref()
     }
 
-    /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
-    /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test. Trả scope của sự kiện này, cho các
-    /// [`post`](Self::post) trong cùng `App::event`.
+    /// Experimental: Handles one platform event (rules in the type's documentation). `host` is the engine's
+    /// [`Context`] or [`FakeHost`](crate::testing::FakeHost) in tests. Returns the scope of this event, for the
+    /// [`post`](Self::post) calls in the same `App::event`.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) -> EventScope {
         // Clipboard: ranh giới sự kiện, TRƯỚC mọi callback (mục 10 của `U-CLIPBOARD.md`): `ClipboardText` chốt lần xin mà
         // nó trả lời, mọi sự kiện khác làm lần xin của sự kiện trước hết hạn. Scope mới: mọi scope trước đó thành cũ.
@@ -1858,29 +1897,32 @@ where
         }
     }
 
-    /// Experimental: Chuyển các thông điệp widget cho [`Ui::on_message`], theo thứ tự, như thể chúng
-    /// cùng đến từ **một** sự kiện: có ít nhất một thông điệp thì đánh dấu dựng lại và xin khung.
-    /// U6 dùng khi phát sự kiện widget; [`Harness::post`](crate::testing::Harness::post) dùng trong test.
+    /// Experimental: Passes widget messages to [`Ui::on_message`], in order, as if they all came from **one** event:
+    /// with at least one message, it marks for rebuild and requests a frame.
+    /// U6 uses it when emitting widget events; [`Harness::post`](crate::testing::Harness::post) uses it in tests.
     ///
-    /// Sau **mỗi** `on_message` (không phải sau cả lô), đổi focus, hover hay capture mà nó gây ra (ví dụ `UiCx::focus`
-    /// khi nhận `FocusGained`) được báo cho canvas ngay (`FocusLost`, `FocusGained`..., từng cái rồi `on_message` của nó),
-    /// **trước** thông điệp kế trong lô: hai thông điệp lần lượt chuyển focus sang A rồi B thì A nhận `FocusGained` rồi
-    /// `FocusLost`. Lồng quá `MAX_SETTLE_DEPTH` tầng (app đổi focus qua lại mãi) thì dừng đồng bộ: phần còn lại được báo
-    /// ở sự kiện kế, [`settle_error`](Self::settle_error) là [`UiError::SettleLimit`], và trong lúc đó phím, chữ, IME
-    /// không tới canvas chưa nhận `FocusGained`.
+    /// After **each** `on_message` (not after the whole batch), the focus, hover or capture changes it caused (e.g.
+    /// `UiCx::focus` on receiving `FocusGained`) are reported to canvases immediately (`FocusLost`, `FocusGained`...,
+    /// each followed by its `on_message`), **before** the next message in the batch: two messages moving focus to A
+    /// then B make A receive `FocusGained` then `FocusLost`. Nesting past `MAX_SETTLE_DEPTH` levels (the app keeps
+    /// flipping focus) stops syncing: the rest is reported at the next event, [`settle_error`](Self::settle_error) is
+    /// [`UiError::SettleLimit`], and meanwhile keys, text and IME do not reach a canvas that has not received
+    /// `FocusGained`.
     ///
-    /// Clipboard: `scope` là [`EventScope`] mà [`handle`](Self::handle) của **chính** `App::event` này trả về (một `App` tự
-    /// cài quanh `UiApp` gọi `handle` rồi `post` với scope đó). `post` không mở sự kiện mới: như engine gộp mọi lần xin của
-    /// một `App::event`, lần xin đọc của app trong `post` (`UiCx::request_clipboard_text`) cộng vào lần xin của sự kiện của
-    /// `scope`, và **một** câu trả lời tới ngay sau, cho cả ô đã xin ở `handle` lẫn app. Sau `handle(ClipboardText)`, lần xin
-    /// trong `post` bị bỏ như lần xin trong `handle` đó (engine bỏ yêu cầu gửi trong `App::event` của câu trả lời). Lần xin
-    /// chỉ được ghi nhận khi `scope` là của lần `handle` **gần nhất** của **chính** `UiApp` này: scope cũ (của một sự kiện đã
-    /// qua) hay của một `UiApp` khác thì thông điệp vẫn chạy nhưng lần xin bị bỏ (app không nhận câu trả lời nào cho nó) và
-    /// lần xin đang chờ không đổi. `post` không làm lần
-    /// xin nào hết hạn. Không có scope thì không gọi được `post`, nên `post` trước `handle` của cùng `App::event` không viết
-    /// được, trừ khi `App` giữ scope của một `App::event` trước: đó là sai hợp đồng mà `UiApp` không phát hiện được (scope
-    /// đó vẫn là của lần `handle` gần nhất, nên lần xin được ghi nhận vào sự kiện trước). Không hỗ trợ việc xin đọc trong
-    /// `post` ở một `App::event` không gọi `handle` (không có scope của nó). `impl App for UiApp` chỉ gọi `handle`.
+    /// Clipboard: `scope` is the [`EventScope`] that [`handle`](Self::handle) of **this very** `App::event` returned (a
+    /// custom `App` around `UiApp` calls `handle` then `post` with that scope). `post` does not open a new event: just
+    /// as the engine merges all requests of one `App::event`, the app's read request in `post`
+    /// (`UiCx::request_clipboard_text`) is added to the request of `scope`'s event, and **one** answer arrives right
+    /// after, for both the field that asked in `handle` and the app. After `handle(ClipboardText)`, a request in `post`
+    /// is dropped like a request in that `handle` (the engine drops requests sent in the answer's `App::event`). The
+    /// request is only recorded when `scope` is from the **latest** `handle` of **this very** `UiApp`: with a stale
+    /// scope (of a past event) or another `UiApp`'s, the message still runs but the request is dropped (the app gets no
+    /// answer for it) and the pending request is unchanged. `post` does not expire any
+    /// request. Without a scope `post` cannot be called, so a `post` before the `handle` of the same `App::event`
+    /// cannot be written, unless the `App` keeps the scope of an earlier `App::event`: that breaks the contract in a
+    /// way `UiApp` cannot detect (that scope is still from the latest `handle`, so the request is recorded into the
+    /// previous event). A read request in `post` in an `App::event` that does not call `handle` (it has no scope) is
+    /// not supported. `impl App for UiApp` only calls `handle`.
     pub fn post(
         &mut self,
         scope: EventScope,
@@ -2806,11 +2848,12 @@ impl ClipboardWait {
     }
 }
 
-/// Experimental: Mở cửa sổ và chạy `app` tới khi thoát. Tương đương `platform::run(config, UiApp::new(app))`.
+/// Experimental: Opens a window and runs `app` until exit. Equivalent to `platform::run(config, UiApp::new(app))`.
 ///
-/// Tiêu đề cửa sổ là `config.title`, không đổi được qua [`UiCx`] sau khi mở: engine có `Context::set_title`, nhưng
-/// `UiHost` và `UiCx` không nối nó (SDK P2, câu hỏi 8: không thêm). App cần đổi tiêu đề thì tự cài `App` của engine quanh
-/// [`UiApp`] và gọi `Context::set_title` trong `App::event`.
+/// The window title is `config.title` and cannot be changed through [`UiCx`] after opening: the engine has
+/// `Context::set_title`, but `UiHost` and `UiCx` do not wire it up (SDK P2, question 8: not added). An app that needs
+/// to change the title implements the engine's `App` around [`UiApp`] itself and calls `Context::set_title` in
+/// `App::event`.
 pub fn run<A: Ui + 'static>(config: WindowConfig, app: A) -> Result<(), Error>
 where
     A::Msg: Clone + 'static,

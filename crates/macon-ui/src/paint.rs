@@ -1,38 +1,42 @@
-//! Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
+//! Paints a laid-out element tree into the engine's [`DisplayList`] (U4: Panel, Label, Button).
 //!
-//! # Thứ tự vẽ
-//! Một hình chữ nhật nền `background` phủ gốc, rồi duyệt trước (cha trước con, cùng thứ tự với
-//! [`resolve_ids`](crate::runtime::resolve_ids) và [`LayoutTree`]); vòng focus vẽ **sau cùng** để không bị
-//! anh em đè lên. Hàm vẽ từng loại widget nằm ở `crate::widgets` (`panel`, `label`, `button`, `scroll`);
-//! bộ gom lệnh vẽ và các hàm tiện ích dùng chung ở `crate::painter`.
+//! # Paint order
+//! A `background` rectangle covers the root, then a pre-order traversal (parent before child, in the same order as
+//! [`resolve_ids`](crate::runtime::resolve_ids) and [`LayoutTree`]); the focus ring is painted **last** so siblings
+//! do not paint over it. The paint function of each widget kind is in `crate::widgets` (`panel`, `label`, `button`,
+//! `scroll`); the paint command collector and shared helpers are in `crate::painter`.
 //!
-//! Thanh cuộn của `ScrollView` (U7) vẽ ngay sau mọi hậu duệ của nó (đè lên nội dung, dưới vòng focus), theo clip
-//! của chính `ScrollView`. Vị trí con của `ScrollView` đã được dời theo độ lệch cuộn ở layout; `paint` không có
-//! phép đổi toạ độ nào, chỉ bỏ qua widget nằm hoàn toàn ngoài clip của nó.
+//! The `ScrollView` scrollbar (U7) is painted right after all its descendants (over the content, under the focus
+//! ring), under the `ScrollView`'s own clip. The positions of the `ScrollView`'s children are already shifted by the
+//! scroll offset in layout; `paint` applies no coordinate transform, it only skips widgets lying entirely outside
+//! their clip.
 //!
-//! Danh sách (U-LIST): `list` chỉ vẽ nền; mỗi hàng `list_entry` tự vẽ nền chọn, vạch 2 dp, chevron và chữ (chỉ hàng giao với
-//! clip mới phát lệnh vẽ). Vòng focus của danh sách không quanh cả danh sách mà nằm **bên trong hàng hoạt động**
-//! (`list_ring`, cùng hàm `list::active_row`/`list::ring_box` với việc cuộn-vào-khung), vẫn vẽ sau cùng.
+//! Lists (U-LIST): `list` paints only the background; each `list_entry` row paints its own selection background, 2 dp
+//! bar, chevron and text (only rows intersecting the clip emit paint commands). The list's focus ring does not go
+//! around the whole list but sits **inside the active row** (`list_ring`, the same `list::active_row`/`list::ring_box`
+//! functions as scroll-into-view), still painted last.
 //!
-//! # Clip phẳng
-//! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
-//! phần tử. Mỗi phần tử mang sẵn vùng thấy được đã giao với mọi tổ tiên ([`LayoutNode::clip`]); các lệnh
-//! liên tiếp có cùng vùng thành một nhóm `ClipGroup` **ở cấp trên cùng**, khi vùng đổi thì mở nhóm mới để
-//! giữ nguyên thứ tự vẽ. Vì vậy các nhóm clip **do paint dựng** luôn ở cấp trên cùng (không bao giờ lồng nhau). Ngoại
-//! lệ duy nhất là nội dung của một `Canvas`: nó nằm trong một `ClipGroup` riêng (cắt theo rect canvas giao với
-//! clip tổ tiên, cũng ở cấp trên cùng), còn danh sách painter của app có thể mang `ClipGroup` lồng tiếp; độ sâu tổng
-//! vượt giới hạn của engine là [`PaintError::Clip`].
+//! # Flat clips
+//! The engine has no transforms and nested clips are intersections of regions, so paint does not build a clip tree
+//! following the element tree. Each element already carries its visible region intersected with every ancestor
+//! ([`LayoutNode::clip`]); consecutive commands with the same region form one `ClipGroup` **at the top level**, and
+//! when the region changes a new group is opened to keep the paint order. So the clip groups **built by paint** are
+//! always at the top level (never nested). The only exception is the content of a `Canvas`: it lives in its own
+//! `ClipGroup` (clipped to the canvas rect intersected with the ancestor clips, also at the top level), and the app's
+//! painter list may carry further nested `ClipGroup`s; a total depth beyond the engine's limit is [`PaintError::Clip`].
 //!
-//! # Màu chữ
-//! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
-//! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên. Nhãn có nền
-//! đặc riêng (`.surface(..)`) thì chữ lấy màu "trên" chính nền đó chứ không phải nền của tổ tiên.
-//! Ô nhập văn bản theo cùng quy tắc (`Painter::backdrop_over`, `Painter::text_color_over`) với nền riêng của nó (mặc định
-//! `surface`): chữ, con trỏ và gạch chân cũng nhận `StyleProps::color`.
+//! # Text color
+//! Text by default takes the "on" color (`on_background`, `on_surface`, `on_primary`) of the background of the
+//! nearest ancestor that paints one, so text on a `Primary` panel does not lose contrast; `StyleProps::color`
+//! overrides it. For a label with its own solid background (`.surface(..)`), the text takes the "on" color of that
+//! background, not of the ancestor's.
+//! Text inputs follow the same rule (`Painter::backdrop_over`, `Painter::text_color_over`) with their own background
+//! (default `surface`): text, caret and underline also take `StyleProps::color`.
 //!
-//! # Vô hiệu
-//! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền, chữ và ảnh (cả
-//! panel/vùng chứa/nhãn lẫn nút); nút còn bỏ lớp hover/pressed và vòng focus.
+//! # Disabled
+//! `disabled` multiplies the alpha of **every** color that element emits by `state_layers.disabled`: background,
+//! border, text and image (panels/containers/labels as well as buttons); a button also drops the hover/pressed layer
+//! and the focus ring.
 
 use std::cell::RefCell;
 
@@ -62,23 +66,23 @@ use crate::widgets::{
 
 pub use crate::painter::PaintError;
 
-/// Experimental: Đầu vào của [`paint`].
+/// Experimental: Input to [`paint`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct PaintInput<'a> {
-    /// Theme dùng để lấy màu, cỡ chữ...
+    /// Theme used for colors, text sizes...
     pub theme: &'a Theme,
-    /// Hệ số tỉ lệ (pixel vật lý trên dp).
+    /// Scale factor (physical pixels per dp).
     pub scale_factor: f32,
-    /// Widget đang giữ focus, nếu có.
+    /// The widget holding focus, if any.
     pub focused: Option<&'a WidgetId>,
-    /// Cửa sổ đang có focus (khi không, vòng focus vẽ nhạt hơn hoặc ẩn).
+    /// Whether the window has focus (when not, the focus ring is painted fainter or hidden).
     pub window_focused: bool,
-    /// Thế hệ chữ (hàng K6 của ADR 0017 QĐ-6.1): giá trị **không trong suốt**, chỉ để so bằng/khác với giá trị của
-    /// khung trước. Đổi nghĩa là font hoặc họ generic của engine đã đổi, nên kết quả đo, dàn và vẽ chữ có thể đã đổi.
-    /// `UiApp` điền nó (một lần mỗi sự kiện, từ [`UiHost::text_generation`](crate::app::UiHost::text_generation));
-    /// người gọi `paint` trực tiếp không đổi font thì để mặc định 0. Chỉ [`Canvas`](crate::widgets::canvas::Canvas)
-    /// đưa nó vào khoá bộ nhớ đệm.
+    /// Text generation (row K6 of ADR 0017 QĐ-6.1): an **opaque** value, only to be compared equal/different with
+    /// the previous frame's. A change means the engine's fonts or generic families changed, so text measurement,
+    /// layout and painting results may have changed. `UiApp` fills it in (once per event, from
+    /// [`UiHost::text_generation`](crate::app::UiHost::text_generation)); direct callers of `paint` that do not change
+    /// fonts leave it at the default 0. Only [`Canvas`](crate::widgets::canvas::Canvas) puts it into a cache key.
     pub text_generation: u64,
     /// Khung đã vẽ của các ô nhập văn bản (gốc chữ đã cuộn, vùng chọn, con trỏ), do `UiApp` dựng ngay trước khi vẽ bằng
     /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp): ô vẽ chữ từ đầu vùng nội dung, không con trỏ.
@@ -95,7 +99,7 @@ pub struct PaintInput<'a> {
 }
 
 impl<'a> PaintInput<'a> {
-    /// Experimental: Đầu vào với `theme` và `scale_factor`; chưa có widget focus, cửa sổ coi là đang có focus.
+    /// Experimental: Input with `theme` and `scale_factor`; no focused widget yet, the window is treated as focused.
     pub fn new(theme: &'a Theme, scale_factor: f32) -> Self {
         Self {
             theme,
@@ -149,21 +153,22 @@ impl<'a> PaintInput<'a> {
         }
     }
 
-    /// Experimental: Đặt widget đang focus.
+    /// Experimental: Set the focused widget.
     #[must_use]
     pub fn with_focused(mut self, focused: Option<&'a WidgetId>) -> Self {
         self.focused = focused;
         self
     }
 
-    /// Experimental: Đặt trạng thái focus của cửa sổ.
+    /// Experimental: Set the window's focus state.
     #[must_use]
     pub fn with_window_focused(mut self, window_focused: bool) -> Self {
         self.window_focused = window_focused;
         self
     }
 
-    /// Experimental: Đặt thế hệ chữ (giá trị không trong suốt, chỉ so bằng/khác; xem [`PaintInput::text_generation`]).
+    /// Experimental: Set the text generation (an opaque value, only compared equal/different; see
+    /// [`PaintInput::text_generation`]).
     #[must_use]
     pub fn with_text_generation(mut self, text_generation: u64) -> Self {
         self.text_generation = text_generation;
@@ -171,26 +176,27 @@ impl<'a> PaintInput<'a> {
     }
 }
 
-/// Experimental: Dựng `DisplayList` cho cây `root` với `layout` đã tính (xem phần đầu module về thứ tự vẽ,
-/// clip phẳng và màu chữ).
+/// Experimental: Build the `DisplayList` for the tree `root` with the computed `layout` (see the top of the module
+/// for paint order, flat clips and text color).
 ///
-/// - `layout` phải được tính từ chính `root` (cùng thứ tự duyệt trước); phần tử mà nút layout tương ứng
-///   không có hoặc khác loại thì bị bỏ qua (không panic).
-/// - Widget có rect rỗng (rộng hoặc cao ≤ 0, không hữu hạn) hoặc nằm hoàn toàn ngoài vùng clip của nó
-///   không phát primitive nào.
-/// - Trạng thái hover/pressed lấy từ `runtime` (theo `WidgetId` của layout).
-/// - Layout rỗng trả danh sách rỗng.
-/// - Không có host nên painter của canvas đo chữ
-///   ([`CanvasPaint::text_size`](crate::widgets::canvas::CanvasPaint::text_size)) bằng bản đo danh nghĩa.
+/// - `layout` must be computed from `root` itself (same pre-order); elements whose corresponding layout node is
+///   missing or of a different kind are skipped (no panic).
+/// - A widget with an empty rect (width or height ≤ 0, not finite) or lying entirely outside its clip region emits
+///   no primitive.
+/// - Hover/pressed state is taken from `runtime` (by the layout's `WidgetId`).
+/// - An empty layout returns an empty list.
+/// - There is no host, so canvas painters measure text
+///   ([`CanvasPaint::text_size`](crate::widgets::canvas::CanvasPaint::text_size)) with the nominal measurer.
 ///
-/// Tiền điều kiện: nếu cây có [`Canvas`](crate::widgets::canvas::Canvas) thì `runtime` phải đã
-/// [`reconcile`](UiRuntime::reconcile) chính cây này (canvas giữ bộ nhớ đệm lệnh vẽ theo đời do `reconcile` cấp).
+/// Precondition: if the tree has a [`Canvas`](crate::widgets::canvas::Canvas), `runtime` must already have
+/// [`reconcile`](UiRuntime::reconcile)d this very tree (canvases keep their paint command cache per the lifetime that
+/// `reconcile` assigns).
 ///
-/// Lỗi:
-/// - [`PaintError::Clip`] nếu một vùng clip không hữu hạn, hoặc danh sách do painter của một `Canvas` trả mang clip
-///   lồng đã đủ sâu để nhóm clip của canvas bọc ngoài vượt giới hạn độ sâu của engine.
-/// - [`PaintError::NotReconciled`] nếu một canvas hiển thị chưa có đời trong `runtime` (chưa `reconcile`). Painter của
-///   canvas đó không được gọi.
+/// Errors:
+/// - [`PaintError::Clip`] if a clip region is not finite, or the list returned by a `Canvas` painter carries clips
+///   nested deep enough that the canvas's wrapping clip group exceeds the engine's depth limit.
+/// - [`PaintError::NotReconciled`] if a visible canvas has no lifetime in `runtime` yet (not `reconcile`d). That
+///   canvas's painter is not called.
 pub fn paint<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,

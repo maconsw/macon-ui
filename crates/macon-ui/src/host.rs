@@ -17,138 +17,151 @@ use crate::engine::platform::{Context, RedrawMode, SystemTheme, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 
-/// Experimental: Đo kích thước (dp) của chữ. Layout chỉ phụ thuộc trait này để test được không cần
-/// font: bản thật bọc `TextSystem::measure`/`Context::measure_text` của engine, bản test dùng
+/// Experimental: Measures text size (dp). Layout depends only on this trait so it can be tested without fonts: the
+/// real implementation wraps the engine's `TextSystem::measure`/`Context::measure_text`, the test one uses
 /// [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure).
 pub trait TextMeasure {
-    /// Kích thước của `text` khi dàn theo `style` (theo `style.max_width` nếu có).
+    /// The size of `text` when laid out with `style` (honoring `style.max_width` if set).
     fn measure(&mut self, text: &str, style: &TextStyle) -> Size;
 }
 
-/// Experimental: Hình học của con trỏ trên một dòng chữ, toạ độ **cục bộ** (gốc ở đầu dòng, `x` tăng sang phải).
+/// Experimental: Caret geometry on one line of text, in **local** coordinates (origin at the line start, `x` increasing
+/// rightward).
 ///
-/// Một phương thức: hoành độ tại **mọi** ranh giới grapheme của một chuỗi, tính một lần cho cả chuỗi (cài đặt nên dựng
-/// **một** bố cục chữ rồi đọc vị trí con trỏ từ đó). `UiApp` gọi nó khi chữ đã vẽ của một ô đổi (không gọi mỗi khung,
-/// không gọi khi hit-test) và giữ kết quả thành bảng; hit-test chuột, vị trí con trỏ, vùng chọn và gạch chân preedit đều
-/// tra bảng đó.
+/// One method: the x coordinate at **every** grapheme boundary of a string, computed once for the whole string
+/// (implementations should build **one** text layout and read caret positions from it). `UiApp` calls it when a field's
+/// painted text changes (not every frame, not on hit-test) and keeps the result as a table; mouse hit-test, caret
+/// position, selection and preedit underline all look up that table.
 pub trait CaretMetrics {
-    /// Experimental: Hoành độ của con trỏ đứng trước từng byte của `stops`, cùng thứ tự. `stops` là **mọi** ranh giới
-    /// grapheme của `text`, tăng dần, gồm 0 và `text.len()` (nơi gọi dựng). Kết quả nên không giảm (chữ trái sang phải;
-    /// chữ hai chiều chưa hỗ trợ); nơi gọi làm sạch nó: thiếu phần tử thì lấy giá trị cuối, giá trị không hữu hạn thì lấy
-    /// giá trị trước (0 ở đầu), giá trị nhỏ hơn giá trị trước (kể cả âm ở đầu) được nâng lên bằng nó. Cài đặt nên không
-    /// panic khi `stops` sai (gọi trực tiếp); [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) khi đó trả `Vec` rỗng.
+    /// Experimental: The x coordinate of the caret before each byte in `stops`, in the same order. `stops` is **every**
+    /// grapheme boundary of `text`, ascending, including 0 and `text.len()` (the caller builds it). Results should be
+    /// non-decreasing (left-to-right text; bidirectional text not yet supported); the caller sanitizes them: missing
+    /// elements take the last value, non-finite values take the previous value (0 at the start), values smaller than
+    /// the previous one (including negative at the start) are raised to it. Implementations should not panic on wrong
+    /// `stops` (direct calls); [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) then returns an empty `Vec`.
     fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32>;
 }
 
-/// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
-/// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
+/// Experimental: The environment the UI runs in. The engine's `Context` implements this trait (each function a one-line
+/// delegation); [`FakeHost`](crate::testing::FakeHost) is the fake for tests.
 ///
-/// Trait này **không kín** (bên ngoài crate được phép cài), nên method thêm sau này phải có cài đặt mặc
-/// định, nếu không sẽ phá mọi `impl` có sẵn.
+/// This trait is **not sealed** (outside crates may implement it), so methods added later must have default
+/// implementations, or they break every existing `impl`.
 pub trait UiHost {
-    /// Kích thước (dp) của `text` khi dàn theo `style`.
+    /// The size (dp) of `text` when laid out with `style`.
     fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size;
-    /// Yêu cầu một khung `RedrawRequested` nữa.
+    /// Requests one more `RedrawRequested` frame.
     fn request_redraw(&mut self);
-    /// Hẹn một khung `RedrawRequested` sau `delay`. Lỗi `Error::Budget` nếu tràn hạn hoặc quá nhiều hẹn.
+    /// Schedules a `RedrawRequested` frame after `delay`. `Error::Budget` if the deadline overflows or there are too
+    /// many timers.
     fn request_redraw_after(&mut self, delay: Duration) -> Result<TimerId, Error>;
-    /// Hẹn một `PlatformEvent::Timer(id)` sau `delay` (một lần).
+    /// Schedules a `PlatformEvent::Timer(id)` after `delay` (once).
     fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error>;
-    /// Huỷ hẹn giờ chưa bắn; `false` nếu id lạ, đã bắn hoặc đã huỷ.
+    /// Cancels a timer that has not fired; `false` if the id is unknown, already fired or cancelled.
     ///
-    /// Hợp đồng mà `UiApp` dựa vào (như `Context` của engine được ghim): `TimerId` không tái dùng trong một host, và với
-    /// hẹn **báo** do chính host này cấp, chưa từng huỷ, `false` nghĩa là hẹn đã bắn và `PlatformEvent::Timer(id)` của nó
-    /// **sẽ** được giao đúng một lần (trừ khi vòng lặp kết thúc trước). Engine lấy cả lô hẹn đến hạn khỏi hàng đợi rồi mới
-    /// giao từng `Timer`, nên huỷ một hẹn cùng lô trong lúc xử lý sự kiện trước nó trả `false`. `UiApp` nhớ hẹn nội bộ đã
-    /// huỷ mà không được xác nhận tới khi sự kiện đó tới, để tiêu thụ nó (không tới app).
+    /// The contract `UiApp` relies on (as in the pinned engine `Context`): `TimerId` is not reused within a host, and
+    /// for a **reporting** timer issued by this host and never cancelled, `false` means the timer has fired and its
+    /// `PlatformEvent::Timer(id)` **will** be delivered exactly once (unless the loop ends first). The engine takes the
+    /// whole batch of due timers off the queue before delivering each `Timer`, so cancelling a timer of the same batch
+    /// while handling an event before it returns `false`. `UiApp` remembers an internal timer it cancelled without
+    /// confirmation until that event arrives, so as to consume it (not reaching the app).
     fn cancel_timer(&mut self, id: TimerId) -> bool;
-    /// Đổi chế độ vẽ.
+    /// Changes the redraw mode.
     fn set_redraw_mode(&mut self, mode: RedrawMode);
-    /// Đặt display list cho khung hiện tại.
+    /// Sets the display list for the current frame.
     fn draw(&mut self, list: DisplayList);
-    /// Đặt hình con trỏ chuột.
+    /// Sets the mouse cursor shape.
     fn set_cursor(&mut self, icon: CursorIcon);
-    /// Báo vùng (dp) của con trỏ nhập liệu cho cửa sổ gợi ý của IME. Lỗi nếu vùng không hữu hạn hoặc
-    /// kích thước âm.
+    /// Reports the area (dp) of the input caret for the IME candidate window. Error if the area is not finite or the
+    /// size is negative.
     fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error>;
-    /// Tay cầm để luồng nền đánh thức vòng lặp. `Context`: `Some`; `FakeHost`: `None`.
+    /// A handle for background threads to wake the loop. `Context`: `Some`; `FakeHost`: `None`.
     fn proxy(&self) -> Option<Proxy>;
-    /// Thoát vòng lặp.
+    /// Exits the loop.
     fn exit(&mut self);
-    /// Thế hệ chữ của host (`Context::text_generation` của engine): giá trị **không trong suốt**, chỉ để so bằng/khác
-    /// với lần đọc trước của cùng một host; đổi nghĩa là font hoặc họ generic đã đổi. `UiApp` đọc nó một lần mỗi sự
-    /// kiện ([`UiApp::handle`](crate::app::UiApp::handle)) và đưa vào khoá của canvas (K6, [`PaintInput::text_generation`](crate::paint::PaintInput::text_generation)). Mặc định 0 (host
-    /// không đổi được font). Host mà kết quả đo chữ hay đo con trỏ ([`UiHost::measure_text`], [`UiHost::caret_metrics`])
-    /// có thể đổi cho cùng chuỗi và kiểu chữ **phải** đổi giá trị này khi đó: `UiApp` chỉ đo lại theo nó (bảng vị trí con
-    /// trỏ của ô nhập được dùng lại khi chữ, kiểu chữ và thế hệ chữ không đổi). `FakeHost` tăng nó mỗi lần đổi bản đo.
+    /// The host's text generation (the engine's `Context::text_generation`): an **opaque** value, only for equality
+    /// comparison with the previous read from the same host; a change means fonts or generic families changed. `UiApp`
+    /// reads it once per event ([`UiApp::handle`](crate::app::UiApp::handle)) and puts it into the canvas key (K6,
+    /// [`PaintInput::text_generation`](crate::paint::PaintInput::text_generation)). Default 0 (a host that cannot
+    /// change fonts). A host whose text or caret measurement results ([`UiHost::measure_text`],
+    /// [`UiHost::caret_metrics`]) can change for the same string and text style **must** change this value then:
+    /// `UiApp` only re-measures based on it (a field's caret position table is reused while text, text style and text
+    /// generation are unchanged). `FakeHost` increments it each time the measurer is changed.
     fn text_generation(&self) -> u64 {
         0
     }
-    /// Đo vị trí con trỏ của ô nhập văn bản ([`TextInput`](crate::widgets::text_input::TextInput)) bằng bố cục chữ riêng
-    /// của host (một bố cục mỗi chuỗi, đọc vị trí con trỏ tại mọi ranh giới grapheme). Mặc định `None`: `UiApp` đo theo
-    /// đoạn như [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên [`UiHost::measure_text`], có nhớ bề rộng
-    /// đoạn đã đo. `Context` của engine được ghim dùng mặc định (`Context` chưa có API bố cục chữ). Kết quả được dùng lại
-    /// giữa các khung khi chữ, kiểu chữ và [`UiHost::text_generation`] không đổi: đổi bản đo thì đổi cả thế hệ chữ.
+    /// Measures the caret positions of a text input field ([`TextInput`](crate::widgets::text_input::TextInput)) using
+    /// the host's own text layout (one layout per string, reading caret positions at every grapheme boundary). Default
+    /// `None`: `UiApp` measures by segment like [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) over
+    /// [`UiHost::measure_text`], remembering measured segment widths. The pinned engine `Context` uses the default
+    /// (`Context` has no text layout API yet). The result is reused across frames while text, text style and
+    /// [`UiHost::text_generation`] are unchanged: changing the measurer means changing the text generation too.
     fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
         None
     }
-    /// Ghi `text` vào clipboard (`Context::set_clipboard_text` của engine). Mặc định `Err(ClipboardError::Unavailable)`:
-    /// host không có clipboard, nên `Ctrl+X` của ô nhập không xoá gì.
+    /// Writes `text` to the clipboard (the engine's `Context::set_clipboard_text`). Default
+    /// `Err(ClipboardError::Unavailable)`: the host has no clipboard, so a field's `Ctrl+X` deletes nothing.
     ///
-    /// `Ok` chỉ nghĩa là host **nhận** lệnh. `Context` của engine được ghim áp lệnh sau sự kiện, bỏ nó mà vẫn trả `Ok` khi
-    /// cửa sổ không focus, và không báo lỗi ghi của hệ điều hành. Vì vậy `Ctrl+X` không xoá vùng chọn khi nhận `Ok`: `UiApp`
-    /// xin đọc lại ([`UiHost::request_clipboard_text`]) **trong cùng sự kiện** và chỉ xoá khi câu trả lời khớp từng byte với
-    /// chuỗi đã ghi. Host tự cài phải cài **cả hai** phương thức như `Context`: lệnh ghi được áp trước lệnh đọc của cùng sự
-    /// kiện. Đọc lại xác nhận nội dung clipboard **tại lúc đọc**, không xác nhận chính lần ghi: khớp nghĩa là clipboard đang
-    /// chứa đúng chuỗi đã ghi (do lần ghi này, hay vì nó vốn đã chứa chuỗi đó khi lần ghi bị bỏ), nên xoá không mất chữ. Host
-    /// ghi được mà không bao giờ trả lời lần đọc thì cắt không bao giờ xoá (chỉ là chép). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt
-    /// không được log `text`.
+    /// `Ok` only means the host **accepted** the command. The pinned engine `Context` applies the command after the
+    /// event, drops it while still returning `Ok` when the window is not focused, and does not report operating system
+    /// write errors. So `Ctrl+X` does not delete the selection on `Ok`: `UiApp` requests a read back
+    /// ([`UiHost::request_clipboard_text`]) **in the same event** and only deletes when the answer matches the written
+    /// string byte for byte. A custom host must implement **both** methods like `Context`: the write is applied before
+    /// the read of the same event. The read back confirms the clipboard content **at read time**, not the write itself:
+    /// a match means the clipboard holds exactly the written string (due to this write, or because it already held it
+    /// when the write was dropped), so deleting loses no text. A host that can write but never answers the read makes
+    /// cut never delete (only copy). `Context`'s only synchronous error: `TooLarge` (over `MAX_CLIPBOARD_TEXT_BYTES`).
+    /// Implementations must not log `text`.
     fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
         let _ = text;
         Err(ClipboardError::Unavailable)
     }
-    /// Xin đọc clipboard (`Context::request_clipboard_text` của engine): câu trả lời tới bằng
-    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Mặc định không làm gì (không có câu trả lời): ô nhập không
-    /// dán được, và cắt không bao giờ xoá.
+    /// Requests a clipboard read (the engine's `Context::request_clipboard_text`): the answer arrives as
+    /// `PlatformEvent::ClipboardText` right after the current event. Does nothing by default (no answer): input fields
+    /// cannot paste, and cut never deletes.
     ///
-    /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin nhận **đúng một**
-    /// câu trả lời dù xin nhiều lần, và câu đó tới **ngay sau** sự kiện đã xin, trước mọi sự kiện đầu vào, hẹn giờ, đổi focus
-    /// hay IME kế tiếp; xin trong lúc xử lý `ClipboardText` thì bị bỏ, không trả lời. Một sự kiện là một lời gọi
-    /// `UiApp::handle` cùng các `UiApp::post` với `EventScope` mà `handle` đó trả: với `Context` là một `App::event` (`App`
-    /// tự cài quanh `UiApp` gọi `handle` rồi `post` trong cùng `App::event`; engine gộp các lần xin của nó). Lần xin trong
-    /// `post` với scope cũ vẫn tới host nhưng `UiApp` không chờ câu trả lời của nó. Câu trả lời được tính
-    /// sau mọi lệnh của sự kiện (lệnh ghi của `handle` và của `post` áp trước lệnh đọc). Câu trả lời tới **sau** một sự kiện
-    /// khác là muộn: `UiApp` bỏ nó (không dán, cắt không xoá, không tới app); `UiApp` không hỗ trợ host trả lời muộn.
-    /// `UiApp` coi các câu muộn còn nợ (của lần xin đã hết hạn mà chưa có câu) là tới trước, theo thứ tự xin; host **bỏ qua**
-    /// một lần xin (không bao giờ trả lời nó) mà vẫn trả lời các lần sau thì mọi câu sau bị coi là muộn và bị bỏ, tới khi
-    /// đổi host (an toàn: không mất chữ).
+    /// The contract `UiApp` relies on (the answer carries no request id), as in `Context`: each event that requested
+    /// gets **exactly one** answer however many times it requested, and it arrives **right after** that event, before
+    /// any following input, timer, focus change or IME event; a request made while handling `ClipboardText` is dropped,
+    /// with no answer. One event is one `UiApp::handle` call together with the `UiApp::post`s with the `EventScope`
+    /// that `handle` returned: with `Context` it is one `App::event` (a custom `App` around `UiApp` calls `handle` then
+    /// `post` within the same `App::event`; the engine merges its requests). A request in a `post` with a stale scope
+    /// still reaches the host but `UiApp` does not wait for its answer. The answer is computed after all commands of
+    /// the event (the writes of `handle` and of `post` apply before the read). An answer arriving **after** another
+    /// event is late: `UiApp` drops it (no paste, cut does not delete, nothing reaches the app); `UiApp` does not
+    /// support a host that answers late. `UiApp` treats outstanding late answers (of expired requests with no answer
+    /// yet) as arriving first, in request order; if a host **skips** one request (never answers it) but still answers
+    /// later ones, all later answers are considered late and dropped, until the host changes (safe: no text is lost).
     fn request_clipboard_text(&mut self) {}
-    /// Bật hay tắt IME cho cửa sổ (`Context::set_ime_allowed` của engine). `UiApp` tắt nó khi một phiên soạn của ô nhập bị
-    /// ngắt (đổi focus, nhấp chuột, ô bị gỡ) để hệ điều hành bỏ phiên đó, rồi bật lại ở sự kiện **kế tiếp**: engine gộp
-    /// các lệnh của một sự kiện (lần gọi cuối thắng), nên tắt rồi bật trong cùng sự kiện không có tác dụng. Mặc định không
-    /// làm gì: phiên soạn của hệ điều hành có thể sống tiếp ở ô mới. `UiApp` cũng giữ IME tắt suốt lúc một ô che chữ
-    /// (`TextInput::masked`) có focus.
+    /// Turns IME on or off for the window (the engine's `Context::set_ime_allowed`). `UiApp` turns it off when a
+    /// field's composing session is interrupted (focus change, mouse click, field removed) so the operating system
+    /// drops that session, then turns it back on at the **next** event: the engine merges one event's commands (the
+    /// last call wins), so off then on within the same event has no effect. Does nothing by default: the operating
+    /// system's composing session may carry on in the new field. `UiApp` also keeps IME off while a masked field
+    /// (`TextInput::masked`) has focus.
     fn set_ime_allowed(&mut self, allowed: bool) {
         let _ = allowed;
     }
-    /// Experimental: Gửi một lệnh cửa sổ (kéo, thu nhỏ, phóng to, mở menu) như `Context::window_command` của engine: áp
-    /// sau sự kiện hiện tại, lần gọi cuối trong một sự kiện thắng. Mặc định không làm gì (host không có cửa sổ).
+    /// Experimental: Sends a window command (drag, minimize, maximize, open menu) like the engine's
+    /// `Context::window_command`: applied after the current event, the last call within an event wins. Does nothing by
+    /// default (a host with no window).
     fn window_command(&mut self, command: WindowCommand) {
         let _ = command;
     }
-    /// Experimental: Chế độ sáng hay tối của hệ điều hành như `Context::system_theme` của engine; `None` là không biết.
-    /// Mặc định `None`.
+    /// Experimental: The operating system's light or dark mode, like the engine's `Context::system_theme`; `None` means
+    /// unknown. Default `None`.
     fn system_theme(&self) -> Option<SystemTheme> {
         None
     }
-    /// Experimental: Tạo texture từ `image` như `Context::create_texture` của engine: có hiệu lực ngay, kết quả GPU tới sau
-    /// bằng `PlatformEvent::TextureStatus`. Mặc định `Err(Error::Device(..))`: host không có bộ vẽ.
+    /// Experimental: Creates a texture from `image` like the engine's `Context::create_texture`: takes effect
+    /// immediately, the GPU result arrives later as `PlatformEvent::TextureStatus`. Default `Err(Error::Device(..))`:
+    /// the host has no renderer.
     fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
         let _ = image;
         Err(no_textures())
     }
-    /// Experimental: Thay vùng cỡ `image` tại `origin` (pixel) của `texture` (`Context::update_texture` của engine). Mặc định
-    /// `Err(Error::Device(..))`.
+    /// Experimental: Replaces the region of size `image` at `origin` (pixels) of `texture` (the engine's
+    /// `Context::update_texture`). Default `Err(Error::Device(..))`.
     fn update_texture(
         &mut self,
         texture: TextureHandle,
@@ -158,12 +171,12 @@ pub trait UiHost {
         let _ = (texture, origin, image);
         Err(no_textures())
     }
-    /// Experimental: Huỷ `texture` (`Context::destroy_texture` của engine). Mặc định `Err(Error::Device(..))`.
+    /// Experimental: Destroys `texture` (the engine's `Context::destroy_texture`). Default `Err(Error::Device(..))`.
     fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
         let _ = texture;
         Err(no_textures())
     }
-    /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ (mặc định).
+    /// Experimental: The largest side (pixels) of a texture; `None` when there is no renderer yet (default).
     fn max_texture_dimension(&self) -> Option<u32> {
         None
     }
@@ -251,8 +264,8 @@ impl TextMeasure for Context<'_> {
     }
 }
 
-/// Cho phép truyền `&mut dyn UiHost` thẳng vào [`layout`](crate::layouts::layout), không cần biết host
-/// thật hay giả.
+/// Lets `&mut dyn UiHost` be passed straight to [`layout`](crate::layouts::layout), without knowing whether the host is
+/// real or fake.
 impl TextMeasure for dyn UiHost + '_ {
     fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
         self.measure_text(text, style)

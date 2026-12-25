@@ -1,17 +1,18 @@
 //! [`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là
 //! `macon_ui::widgets::modal::Placement`.
 
-/// Experimental: Vị trí của nội dung modal trong vùng của lớp phủ.
+/// Experimental: Position of the modal content within the overlay area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Placement {
-    /// Giữa vùng phủ (hộp xác nhận).
+    /// Center of the overlay area (confirmation box).
     Center,
-    /// Giữa theo chiều ngang, cách mép trên `offset` dp (bảng lệnh).
+    /// Centered horizontally, `offset` dp from the top edge (command palette).
     TopCenter {
-        /// Khoảng cách tới mép trên (dp); giá trị không hợp lệ (âm, NaN, vô hạn) coi là 0. Lớn hơn chỗ trống thì nội
-        /// dung bám mép dưới của vùng phủ: nội dung không bao giờ bị đẩy ra ngoài. Nội dung cao `Fill` đầy phần dưới
-        /// offset nhưng không thấp hơn chiều cao tự nhiên của nó: offset không bao giờ ép nội dung về 0.
+        /// Distance to the top edge (dp); an invalid value (negative, NaN, infinite) counts as 0. If larger than the
+        /// free space the content sticks to the bottom edge of the overlay area: the content is never pushed out.
+        /// `Fill` height content fills the part below the offset but is no shorter than its natural height: the offset
+        /// never forces the content to 0.
         offset: f32,
     },
 }

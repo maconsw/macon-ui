@@ -1,6 +1,7 @@
-//! `Slider` (experimental, U-FORMS): thanh trượt chọn một số trong một khoảng.
+//! `Slider` (experimental, U-FORMS): a slider that picks a number within a range.
 //!
-//! App giữ giá trị và đưa giá trị mới ở mỗi lần `view`; núm luôn vẽ theo giá trị đó, kể cả khi đang kéo.
+//! The app keeps the value and passes the new value on every `view`; the knob is always painted from that value,
+//! including while dragging.
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -16,44 +17,47 @@
 //!     Element::slider(Slider::new(volume, Msg::Volume).range(0.0, 100.0).step(5.0));
 //! ```
 //!
-//! # `on_change` phát trong lúc kéo
+//! # `on_change` fires while dragging
 //!
-//! Mỗi lần con trỏ sang một giá trị mới thì phát ngay một lần, không đợi nhả; lần nhả chỉ phát nếu chính vị trí nhả đổi giá trị. Lý do:
-//! app giữ giá trị nên núm chỉ dời khi app nhận được số mới, và app hiện được con số cạnh thanh trượt trong lúc kéo. Phát lúc nhả thì
-//! widget phải giữ một giá trị tạm mà app không thấy. Việc nặng (ghi đĩa, gọi mạng) thì app tự hoãn; đặt [`Slider::step`] để
-//! giảm số lần phát.
+//! Each time the pointer reaches a new value it fires once immediately, without waiting for the release; the release
+//! only fires if the release position itself changes the value. Reason: the app keeps the value, so the knob only
+//! moves when the app receives the new number, and the app can show the number next to the slider while dragging.
+//! Firing on release would require the widget to keep a temporary value the app cannot see. For heavy work (disk
+//! writes, network calls) the app defers it itself; set [`Slider::step`] to fire fewer times.
 //!
-//! Trong một lần kéo, và giữa hai lần `view`, giá trị vừa phát không được phát lại. Thao tác tới trước lần `view` kế tính từ giá trị vừa
-//! phát: hai lần nhấn → đi hai bước, End rồi Home về lại `min`. App bỏ qua giá trị thì núm ở lại chỗ cũ, và sau lần `view` đó thao tác
-//! mới lại tính từ giá trị của app, nên cùng một giá trị có thể được phát lần nữa.
+//! Within one drag, and between two `view`s, a value just emitted is not emitted again. Actions arriving before the
+//! next `view` count from the value just emitted: two presses of → take two steps, End then Home returns to `min`.
+//! If the app ignores the value, the knob stays where it was, and after that `view` new actions count from the app's
+//! value again, so the same value may be emitted once more.
 //!
-//! # Chuột và phím
+//! # Mouse and keys
 //!
-//! | Thao tác | Kết quả |
+//! | Action | Result |
 //! |---|---|
-//! | nhấn trên núm | không đổi giá trị; kéo giữ nguyên khoảng lệch giữa con trỏ và núm |
-//! | nhấn trên rãnh | núm nhảy tới con trỏ, phát ngay, rồi kéo tiếp được |
-//! | kéo ra ngoài widget | vẫn kéo (capture), kẹp ở hai đầu |
-//! | cửa sổ mất focus, widget bị vô hiệu hay bị modal che | thôi kéo, giữ giá trị đã phát sau cùng |
-//! | widget bị cuộn khuất hẳn khi đang kéo | như trên, kể cả khi nó hiện lại trước lúc nhả; khuất một phần thì vẫn kéo |
-//! | con lăn | không đổi giá trị; cuộn vùng cuộn chứa nó |
-//! | →, ↑ / ←, ↓ | một bước; không có bước thì 1 % khoảng |
-//! | PageUp / PageDown | 10 % khoảng, làm tròn theo bước, ít nhất một bước |
+//! | press on the knob | value unchanged; dragging keeps the offset between pointer and knob |
+//! | press on the track | the knob jumps to the pointer, fires immediately, and dragging can continue |
+//! | drag outside the widget | still dragging (capture), clamped at both ends |
+//! | window loses focus, widget disabled or covered by a modal | dragging stops, the last emitted value is kept |
+//! | widget scrolled completely out of view while dragging | as above, even if it reappears before the release; if only partly hidden, dragging continues |
+//! | wheel | value unchanged; scrolls the enclosing scroll region |
+//! | →, ↑ / ←, ↓ | one step; with no step, 1 % of the range |
+//! | PageUp / PageDown | 10 % of the range, rounded to the step, at least one step |
 //! | Home / End | `min` / `max` |
 //!
-//! Giữ phím thì đi tiếp. Phím bị nuốt trong lúc kéo.
+//! Holding a key keeps going. Keys are swallowed during a drag.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! Rãnh nằm ngang, phần đã tô từ mép trái tới núm, rồi núm tròn 16 dp. Rộng 160 dp (chưa kể đệm) và cao `controls.control_height` khi app
-//! không đặt cỡ.
+//! A horizontal track, the filled part from the left edge to the knob, then a 16 dp round knob. 160 dp wide (not
+//! counting padding) and `controls.control_height` tall when the app sets no size.
 //!
-//! | Phần | Nền thường | Nền `Primary` | Nền `Selection` |
+//! | Part | Normal background | `Primary` background | `Selection` background |
 //! |---|---|---|---|
-//! | rãnh | `outline` | `on_primary` | `on_surface` |
-//! | phần đã tô, núm | `primary` | `on_primary` | `primary` |
+//! | track | `outline` | `on_primary` | `on_surface` |
+//! | filled part, knob | `primary` | `on_primary` | `primary` |
 //!
-//! Hover và nhấn phủ lớp trạng thái lên núm; vô hiệu thì mọi màu mờ đi. `surface`, `border`, `radius`, `color` và `tone` không có tác dụng.
+//! Hover and press overlay a state layer on the knob; when disabled all colors are dimmed. `surface`, `border`,
+//! `radius`, `color` and `tone` have no effect.
 
 use super::checkbox::{colors, state_layer};
 use crate::components::{Element, ElementKind};
@@ -70,7 +74,7 @@ const THUMB: f32 = 16.0;
 const TRACK: f32 = 4.0;
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Thanh trượt chọn một số trong một khoảng (xem [`crate::widgets::slider`]).
+    /// Experimental: A slider that picks a number within a range (see [`crate::widgets::slider`]).
     #[must_use]
     pub fn slider(s: Slider<Msg>) -> Self {
         Self::new(ElementKind::Slider(s))

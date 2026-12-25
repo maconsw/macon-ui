@@ -1,27 +1,29 @@
-//! Bộ icon tạm (experimental): mỗi icon là một ký tự Unicode hoặc vài hình chữ nhật, vẽ vào `DisplayList`.
+//! A temporary icon set (experimental): each icon is a Unicode character or a few rectangles, drawn into `DisplayList`.
 //!
-//! Đây là bộ thay thế cho tới khi có bộ icon vector thật. Cách vẽ:
+//! This is a stand-in until there is a real vector icon set. How they are drawn:
 //!
-//! - **Bằng chữ** (`Icon::glyph` là `Some`): một [`TextPrimitive`] canh giữa `rect` theo **số đo chữ thật**:
-//!   người gọi truyền một [`TextMeasure`] (cùng loại `Harness::with_measure` và layout dùng: `TextSystem`,
-//!   `Context`, hoặc [`crate::layouts::FixedAdvanceMeasure`] khi test) và hộp chữ đo được (rộng × cao) được đặt
-//!   chính giữa `rect`. Không có đo thì không vẽ được icon bằng chữ, nên tham số này bắt buộc. Nếu số đo không
-//!   hữu hạn hoặc âm thì không vẽ gì. Độ phủ glyph tuỳ font của máy (ví dụ `⌕`, `⌘`, `◐` không phải font nào cũng
-//!   có): kiểm bằng `TextSystem::validate` với cấu hình font tương ứng rồi đọc `GlyphReport::missing`.
-//!   (`Diagnostics::glyphs_unsupported` của engine đếm glyph màu mà bộ raster chưa hỗ trợ, không phải glyph thiếu.)
-//! - **Bằng hình chữ nhật** ([`Icon::Plus`], [`Icon::Menu`]): mọi cạnh nằm trên lưới pixel vật lý và bên trong
-//!   `rect`, nét dày `1,5 dp` làm tròn thành số pixel nguyên (tối thiểu 1), các thanh không chồng nhau; `Menu` giữ
-//!   khe tối thiểu 1 pixel giữa các thanh. `rect` chứa chưa tới một pixel nguyên theo một chiều thì không vẽ gì;
-//!   `Plus` cần mỗi chiều tối thiểu 3 pixel (nét co lại để luôn còn đủ bốn nhánh phân biệt, mỗi nhánh dài ít nhất
-//!   1 pixel), `Menu` cần chiều cao tối thiểu 5 pixel (ba thanh 1 pixel và hai khe); nhỏ hơn thì không vẽ gì
-//!   thay vì vẽ một khối đặc không còn là dấu cộng. Ký tự `+` và `≡` mỏng và lệch giữa các font nên không dùng
-//!   chữ cho hai icon này.
+//! - **With text** (`Icon::glyph` is `Some`): a [`TextPrimitive`] centered in `rect` by **real text measurement**:
+//!   the caller passes a [`TextMeasure`] (the same kind `Harness::with_measure` and layout use: `TextSystem`,
+//!   `Context`, or [`crate::layouts::FixedAdvanceMeasure`] in tests) and the measured text box (width × height) is
+//!   placed exactly in the middle of `rect`. Without a measurer a text icon cannot be drawn, so this parameter is
+//!   required. If the measurement is not finite or negative, nothing is drawn. Glyph coverage depends on the machine's
+//!   fonts (e.g. `⌕`, `⌘`, `◐` are not in every font): check with `TextSystem::validate` with the corresponding font
+//!   configuration then read `GlyphReport::missing`.
+//!   (The engine's `Diagnostics::glyphs_unsupported` counts color glyphs the rasterizer does not yet support, not
+//!   missing glyphs.)
+//! - **With rectangles** ([`Icon::Plus`], [`Icon::Menu`]): every edge is on the physical pixel grid and inside
+//!   `rect`, the stroke is `1.5 dp` thick rounded to a whole number of pixels (minimum 1), bars do not overlap; `Menu`
+//!   keeps a minimum 1 pixel gap between bars. A `rect` containing less than one whole pixel in a direction draws
+//!   nothing; `Plus` needs at least 3 pixels in each direction (the stroke shrinks so there are always four distinct
+//!   arms, each at least 1 pixel long), `Menu` needs a height of at least 5 pixels (three 1 pixel bars and two gaps);
+//!   anything smaller draws nothing instead of drawing a solid block that is no longer a plus sign. The characters `+`
+//!   and `≡` are thin and uneven across fonts, so text is not used for these two icons.
 //!
-//! Icon **không được là tín hiệu duy nhất** của một trạng thái (WCAG 1.4.1): mỗi icon có [`Icon::label`] là
-//! tên đọc được và các icon trạng thái có tên khác nhau. Nhưng `Icon::paint` / `Icon::paint_scaled` chỉ phát
-//! primitive cho hình icon và KHÔNG tự vẽ hay đọc `label()`: người gọi chịu trách nhiệm ghép icon với nhãn chữ
-//! (hoặc tên truy cập cho trình đọc màn hình) và với tín hiệu trạng thái khác màu, đặc biệt khi hiển thị icon
-//! trạng thái riêng lẻ.
+//! An icon **must not be the only signal** of a state (WCAG 1.4.1): each icon has an [`Icon::label`] as a
+//! readable name and state icons have different names. But `Icon::paint` / `Icon::paint_scaled` only emit
+//! primitives for the icon shape and do NOT draw or read `label()` themselves: the caller is responsible for pairing
+//! the icon with a text label (or an accessible name for screen readers) and with a non-color state signal, especially
+//! when showing a state icon on its own.
 
 use crate::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
@@ -61,14 +63,14 @@ fn place(len: f32, lo: f32, hi: f32) -> (f32, f32) {
     (lo + offset, lo + offset + len)
 }
 
-/// Khai báo `Icon` và `Icon::ALL` từ CÙNG MỘT danh sách biến thể: thêm biến thể mà quên `ALL` là không thể. (`glyph`
-/// và `label` là `match` đầy đủ không có nhánh `_` nên quên chúng thì không biên dịch được.)
+/// Declares `Icon` and `Icon::ALL` from ONE SAME variant list: adding a variant and forgetting `ALL` is impossible.
+/// (`glyph` and `label` are exhaustive `match`es with no `_` arm, so forgetting them does not compile.)
 macro_rules! define_icons {
     (@unit $name:ident) => {
         ()
     };
     ($($(#[$meta:meta])* $name:ident,)+) => {
-        /// Experimental: Tên icon trong bộ tạm.
+        /// Experimental: The icon's name in the temporary set.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[non_exhaustive]
         pub enum Icon {
@@ -76,44 +78,44 @@ macro_rules! define_icons {
         }
 
         impl Icon {
-            /// Experimental: Mọi icon của bộ, theo thứ tự khai báo (để duyệt trong test và bảng mẫu). Sinh từ
-            /// cùng danh sách với `enum Icon` nên luôn đủ.
+            /// Experimental: Every icon of the set, in declaration order (for iteration in tests and sample sheets).
+            /// Generated from the same list as `enum Icon` so it is always complete.
             pub const ALL: [Icon; [$(define_icons!(@unit $name)),+].len()] = [$(Icon::$name),+];
         }
     };
 }
 
 define_icons! {
-    /// Đóng (tab, hộp thoại): `×`.
+    /// Close (tab, dialog): `×`.
     Close,
-    /// Thêm mới: dấu cộng vẽ bằng hình chữ nhật.
+    /// Add new: a plus sign drawn with rectangles.
     Plus,
-    /// Mở menu: ba vạch ngang vẽ bằng hình chữ nhật.
+    /// Open menu: three horizontal bars drawn with rectangles.
     Menu,
-    /// Mũi tên sang phải (nhóm đang gập): `▸`.
+    /// Right arrow (collapsed group): `▸`.
     ChevronRight,
-    /// Mũi tên xuống (nhóm đang mở): `▾`.
+    /// Down arrow (expanded group): `▾`.
     ChevronDown,
-    /// Tìm kiếm: `⌕`.
+    /// Search: `⌕`.
     Search,
-    /// Bảng lệnh: `⌘`.
+    /// Command palette: `⌘`.
     Command,
-    /// Trạng thái đang chạy: `●`.
+    /// Working status: `●`.
     StatusWorking,
-    /// Trạng thái đang chờ người dùng: `◐`.
+    /// Waiting-for-user status: `◐`.
     StatusWaiting,
-    /// Trạng thái hoàn tất: `✓`.
+    /// Done status: `✓`.
     StatusDone,
-    /// Trạng thái lỗi: `✕`.
+    /// Error status: `✕`.
     StatusError,
-    /// Trạng thái nhàn rỗi: `○`.
+    /// Idle status: `○`.
     StatusIdle,
-    /// Mũi tên xuống (cuộn tới cuối): `↓`.
+    /// Down arrow (scroll to the end): `↓`.
     ArrowDown,
 }
 
 impl Icon {
-    /// Experimental: Ký tự Unicode của icon; `None` nếu icon vẽ bằng hình chữ nhật ([`Icon::Plus`] và
+    /// Experimental: The icon's Unicode character; `None` if the icon is drawn with rectangles ([`Icon::Plus`] and
     /// [`Icon::Menu`]).
     pub fn glyph(self) -> Option<&'static str> {
         match self {
@@ -132,8 +134,8 @@ impl Icon {
         }
     }
 
-    /// Experimental: Tên đọc được của icon (cho trình đọc màn hình và chú thích). Mọi tên khác nhau; icon trạng
-    /// thái khác nhau bằng tên chứ không chỉ bằng màu.
+    /// Experimental: The icon's readable name (for screen readers and tooltips). All names differ; state icons differ
+    /// by name, not only by color.
     pub fn label(self) -> &'static str {
         match self {
             Icon::Close => "Đóng",
@@ -152,9 +154,9 @@ impl Icon {
         }
     }
 
-    /// Experimental: Vẽ icon vào `rect` bằng `color`, với hệ số tỉ lệ 1 (xem [`Icon::paint_scaled`]). `theme`
-    /// cho họ chữ của icon bằng chữ; `measure` đo chữ để canh giữa (bắt buộc, kể cả khi icon vẽ bằng hình chữ nhật
-    /// thì không dùng tới). Nếu `rect` hỏng (không hữu hạn, hoặc rộng/cao không dương) thì không vẽ gì.
+    /// Experimental: Draws the icon into `rect` with `color`, at scale factor 1 (see [`Icon::paint_scaled`]). `theme`
+    /// gives the font family of text icons; `measure` measures text for centering (required, even though it is unused
+    /// for rectangle icons). If `rect` is broken (not finite, or non-positive width/height) nothing is drawn.
     pub fn paint(
         self,
         rect: Rect,
@@ -166,13 +168,14 @@ impl Icon {
         self.paint_scaled(rect, color, theme, 1.0, measure, out);
     }
 
-    /// Experimental: Như [`Icon::paint`] nhưng đặt nét vẽ bằng hình chữ nhật trên lưới pixel vật lý theo
-    /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Hình chữ nhật nằm trọn trong
-    /// `rect` (sai số làm tròn `f32`); chữ: hộp chữ đo được canh giữa `rect`, gốc của hộp bị kẹp để nằm trong
-    /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn, hay gốc chữ thô `tâm - nửa hộp chữ` tràn dù kẹp vào `rect` sẽ đưa nó về hữu hạn), hoặc (icon
-    /// hình chữ nhật) có một đại lượng theo pixel vượt `MAX_DIMENSION` về trị tuyệt đối (mép, chiều rộng, chiều
-    /// cao; ví dụ `rect` cực lớn nhân với `scale_factor`, hay mép trong khoảng nhưng chiều rộng thì không), thì
-    /// không vẽ gì.
+    /// Experimental: Like [`Icon::paint`] but places rectangle strokes on the physical pixel grid according to
+    /// `scale_factor` (physical pixels per dp); an invalid value counts as 1. Rectangles lie entirely within
+    /// `rect` (up to `f32` rounding error); text: the measured text box is centered in `rect`, the box origin is
+    /// clamped to lie within `rect` if the measurement is larger than `rect`. If the computed coordinates are not
+    /// finite (e.g. `x + width` overflows, or the raw text origin `center - half the text box` overflows although
+    /// clamping into `rect` would bring it back to finite), or (rectangle icons) a pixel quantity exceeds
+    /// `MAX_DIMENSION` in absolute value (edge, width, height; e.g. a huge `rect` times `scale_factor`, or edges in
+    /// range but the width not), then nothing is drawn.
     pub fn paint_scaled(
         self,
         rect: Rect,

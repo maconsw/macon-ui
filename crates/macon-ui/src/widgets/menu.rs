@@ -1,35 +1,39 @@
-//! `Menu`: danh sách lệnh trong một lớp phủ neo. U-POPUP.
+//! `Menu`: a list of commands in an anchored overlay. U-POPUP.
 //!
-//! # Cấu trúc
-//! [`Element::menu`] dựng một [`Popup`] có nội dung là các widget sẵn có, nên app đặt nó như popup (con **cuối** của `Stack`
-//! gốc, có trong `view` là đang mở) và không có trạng thái nào phải giữ ngoài đang mở hay không:
+//! # Structure
+//! [`Element::menu`] builds a [`Popup`] whose content is existing widgets, so the app places it like a popup (the
+//! **last** child of the root `Stack`, present in `view` means open) and there is no state to keep beyond whether it is
+//! open:
 //!
 //! ```text
 //! popup
-//! └─ scroll_view @macon.menu.scroll    menu cao hơn cửa sổ thì cuộn
-//!    └─ list @macon.menu.items         một điểm dừng của Tab, giữ mục hoạt động
-//!       ├─ list_entry @<khoá mục>              cao controls.list_row_height
-//!       └─ list_entry @macon.menu.separator.<n>   đường ngăn (n đếm từ 0)
+//! └─ scroll_view @macon.menu.scroll    a menu taller than the window scrolls
+//!    └─ list @macon.menu.items         one Tab stop, holds the active item
+//!       ├─ list_entry @<item key>             controls.list_row_height tall
+//!       └─ list_entry @macon.menu.separator.<n>   separator line (n counts from 0)
 //! ```
 //!
-//! Khoá của mục phải duy nhất trong menu: trùng khoá là lỗi `reconcile` như giữa mọi anh em. Khoá bắt đầu bằng `macon.` là của
-//! macon-ui.
+//! Item keys must be unique within a menu: a duplicate key is a `reconcile` error as among any siblings. Keys starting
+//! with `macon.` belong to macon-ui.
 //!
-//! # Bàn phím và chuột
-//! Do `list` xử lý (`widgets::list`):
-//! - ↑/↓ dời mục hoạt động, Home/End về mục đầu/cuối; **bỏ qua** mục vô hiệu và đường ngăn, không quay vòng;
-//! - gõ một chữ dời tới mục chọn được kế tiếp có nhãn bắt đầu bằng chữ đó, quay vòng, không phân biệt hoa thường. Mỗi lần chỉ một
-//!   chữ (gõ liền nhiều chữ không ghép thành từ), và dấu tiếng Việt phải khớp (`d` không tới "Đóng");
-//! - Enter, Space hay nhấp phát [`MenuItem::on_select`] của mục. Menu không tự đóng và không phát kèm thông điệp đóng: app đóng
-//!   nó trong `update` của thông điệp đó;
-//! - Esc hay nhấp ngoài phát `on_dismiss`; nhấp mục vô hiệu hay đường ngăn không làm gì.
+//! # Keyboard and mouse
+//! Handled by `list` (`widgets::list`):
+//! - ↑/↓ move the active item, Home/End go to the first/last item; they **skip** disabled items and separators, without
+//!   wrapping;
+//! - typing a character moves to the next choosable item whose label starts with it, wrapping, case-insensitive. Only
+//!   one character at a time (characters typed in a row do not combine into a word), and diacritics must match (`d`
+//!   does not reach "Đóng");
+//! - Enter, Space or click emit the item's [`MenuItem::on_select`]. The menu does not close itself nor emit a close
+//!   message with it: the app closes it in that message's `update`;
+//! - Esc or a click outside emits `on_dismiss`; clicking a disabled item or separator does nothing.
 //!
-//! Mở ra thì menu nhận focus; mục hoạt động là mục `selected` chọn được đầu tiên, không có thì mục chọn được đầu tiên, và được
-//! cuộn vào khung.
+//! On opening, the menu takes focus; the active item is the first choosable `selected` item, else the first choosable
+//! item, and is scrolled into the frame.
 //!
-//! # Vẽ
-//! Mục `selected` có nền `selection` và vạch trái 2 dp như danh sách; mục vô hiệu vẽ mờ. Nhãn một dòng; menu hẹp hơn nhãn (chỉ
-//! khi cửa sổ hẹp hơn nhãn) thì nhãn bị cắt ở mép hàng.
+//! # Painting
+//! A `selected` item has a `selection` background and a 2 dp left bar like a list; disabled items are drawn dimmed. A
+//! single-line label; if the menu is narrower than the label (only when the window is narrower than the label) the
+//! label is clipped at the row edge.
 
 use crate::components::kinds::list::ListEntry;
 use crate::components::{Element, ElementKind};
@@ -43,7 +47,8 @@ use crate::widgets::popup::{Anchor, Popup};
 
 pub use crate::components::kinds::menu::MenuItem;
 
-/// Experimental: Mô tả một menu; dựng bằng builder rồi đưa vào [`Element::menu`]. Hành vi ở tài liệu module.
+/// Experimental: Describes a menu; built with the builder then passed to [`Element::menu`]. Behavior is in the module
+/// documentation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Menu<Msg> {
     anchor: Anchor,
@@ -54,7 +59,8 @@ pub struct Menu<Msg> {
 }
 
 impl<Msg> Menu<Msg> {
-    /// Experimental: Menu rỗng cạnh `anchor`; `on_dismiss` phát ra khi người dùng nhấp ngoài hoặc nhấn Esc.
+    /// Experimental: An empty menu next to `anchor`; `on_dismiss` is emitted when the user clicks outside or presses
+    /// Esc.
     pub fn new(anchor: Anchor, on_dismiss: Msg) -> Self {
         Self {
             anchor,
@@ -65,14 +71,14 @@ impl<Msg> Menu<Msg> {
         }
     }
 
-    /// Experimental: Thêm một mục vào cuối.
+    /// Experimental: Appends an item at the end.
     #[must_use]
     pub fn item(mut self, item: MenuItem<Msg>) -> Self {
         self.entries.push(ListEntry::Menu(item));
         self
     }
 
-    /// Experimental: Thêm một đường ngăn vào cuối.
+    /// Experimental: Appends a separator at the end.
     #[must_use]
     pub fn separator(mut self) -> Self {
         let key = Key::new(format!("macon.menu.separator.{}", self.separators));
@@ -81,7 +87,7 @@ impl<Msg> Menu<Msg> {
         self
     }
 
-    /// Experimental: Menu không hẹp hơn neo (mặc định tắt; xem [`Popup::match_width`]).
+    /// Experimental: The menu is no narrower than the anchor (off by default; see [`Popup::match_width`]).
     #[must_use]
     pub fn match_width(mut self, yes: bool) -> Self {
         self.match_width = yes;
@@ -90,7 +96,8 @@ impl<Msg> Menu<Msg> {
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Menu neo (xem [`Menu`] và tài liệu của module `widgets::menu`). Đặt làm con **cuối** của `Stack` gốc.
+    /// Experimental: An anchored menu (see [`Menu`] and the `widgets::menu` module documentation). Place it as the
+    /// **last** child of the root `Stack`.
     pub fn menu(menu: Menu<Msg>) -> Self {
         let Menu {
             anchor,

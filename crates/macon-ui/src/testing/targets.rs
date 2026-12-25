@@ -12,39 +12,42 @@ const EPSILON: f32 = 1e-3;
 /// Bề dày tối thiểu của vạch `split_pane`, dp (ngoại lệ ghi ở [`audit_targets`]).
 const SPLITTER_THICKNESS: f32 = 8.0;
 
-/// Experimental: Một widget có vùng bấm nhỏ hơn mức tối thiểu.
+/// Experimental: A widget whose hit area is smaller than the minimum.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TargetIssue {
-    /// Widget vi phạm.
+    /// The offending widget.
     pub id: WidgetId,
-    /// Vùng bấm thật (dp): **đúng vùng mà hit-test dùng** cho widget này ở khung đã dựng gần nhất (xem
-    /// [`audit_targets`]). Rect `0 x 0` tại gốc toạ độ nếu id không có trong khung đó.
+    /// The real hit area (dp): **exactly the area hit-test uses** for this widget in the most recently built frame (see
+    /// [`audit_targets`]). A `0 x 0` rect at the origin if the id is not in that frame.
     pub region: Rect,
-    /// Kích thước của `region` (dp): có một chiều bằng 0 nếu widget bị cắt hoàn toàn.
+    /// The size of `region` (dp): one dimension is 0 if the widget is completely clipped.
     pub size: Size,
-    /// Mức tối thiểu đã yêu cầu cho mỗi chiều (dp).
+    /// The minimum requested for each dimension (dp).
     pub min: f32,
 }
 
-/// Experimental: Mọi widget trong `interactive` phải có vùng bấm ít nhất `min` x `min` dp (WCAG 2.5.8 là
-/// 24 dp, token `min_target`), đo trên khung đã dựng gần nhất của `app`.
+/// Experimental: Every widget in `interactive` must have a hit area of at least `min` x `min` dp (WCAG 2.5.8 is
+/// 24 dp, token `min_target`), measured on the `app`'s most recently built frame.
 ///
-/// Vùng bấm **là chính vùng mà hit-test dùng**, lấy từ chỉ mục input của `app` (cùng một hàm với hit-test, thứ tự focus
-/// và `Harness::click`), không tính lại từ layout: hộp layout giao vùng cắt của các tổ tiên (ví dụ `ScrollView`), giao
-/// cửa sổ, và rỗng nếu widget là hậu duệ của một modal không có vùng với tới được (modal rộng hoặc cao 0, ngoài cửa sổ hay
-/// bị clip hết: nội dung tràn ra ngoài modal vẫn được vẽ nhưng không bấm được). Hộp 40 x 40 chỉ lộ ra 4 x 40 thì đo
-/// 4 x 40. Hệ quả: kết quả phụ thuộc vị trí cuộn lúc kiểm, nên kiểm ở đúng vị trí cuộn muốn bảo đảm. Không xét phạm vi
-/// modal hay widget khác che lên (như [`TargetIssue::region`]); lọc theo phạm vi là việc của `interactive_ids`.
+/// The hit area **is the very area hit-test uses**, taken from the `app`'s input index (the same function as hit-test,
+/// focus order and `Harness::click`), not recomputed from layout: the layout box intersected with the ancestors' clip
+/// regions (for example `ScrollView`), intersected with the window, and empty if the widget is a descendant of a modal
+/// that has no reachable area (modal of width or height 0, outside the window or clipped away: content overflowing
+/// the modal is still painted but cannot be clicked). A 40 x 40 box of which only 4 x 40 shows measures 4 x 40.
+/// Consequence: the result depends on the scroll position at check time, so check at the exact scroll position you
+/// want to guarantee. Modal scope or other widgets covering it are not considered (as in [`TargetIssue::region`]);
+/// filtering by scope is the job of `interactive_ids`.
 ///
-/// **Ngoại lệ của dự án cho vạch của `split_pane`** ([`crate::widgets::split`]): dọc bề dày của vạch chỉ đòi 8 dp (hằng số, không
-/// theo token `splitter_size`; `min` nhỏ hơn 8 thì đòi `min`), dọc chiều dài vẫn đòi `min`. Vạch mặc định vì vậy qua phép kiểm
-/// này nhưng **không** đạt 2.5.8; muốn đạt thì app nâng `Theme::controls.splitter_size` lên 24. Thay cho kéo có phím, nhưng thao
-/// tác chuột không cần kéo (2.5.7) là việc của app.
+/// **Project exception for the `split_pane` divider** ([`crate::widgets::split`]): across the divider's thickness only
+/// 8 dp is required (a constant, not following the `splitter_size` token; a `min` below 8 requires `min`), along its
+/// length `min` is still required. The default divider therefore passes this check but does **not** meet 2.5.8; to
+/// meet it the app raises `Theme::controls.splitter_size` to 24. Keyboard is the alternative to dragging, but a mouse
+/// operation that needs no dragging (2.5.7) is the app's job.
 ///
-/// Trả các widget vi phạm theo thứ tự đầu vào; id không có trong khung bị báo với kích thước `0 x 0`, widget có vùng
-/// rỗng với một chiều bằng 0 (`Harness::interactive_ids` đã bỏ widget có vùng rỗng vì chúng không bấm được). Lấy danh
-/// sách `interactive` bằng `Harness::interactive_ids`, `app` bằng `Harness::ui_app`.
+/// Returns the offending widgets in input order; an id not in the frame is reported with size `0 x 0`, a widget with
+/// an empty area with one dimension 0 (`Harness::interactive_ids` already drops widgets with an empty area since they
+/// cannot be clicked). Get the `interactive` list with `Harness::interactive_ids`, and `app` with `Harness::ui_app`.
 pub fn audit_targets<A: Ui>(app: &UiApp<A>, interactive: &[WidgetId], min: f32) -> Vec<TargetIssue>
 where
     A::Msg: Clone + 'static,

@@ -1,11 +1,11 @@
-//! Công cụ test cho lớp UI (experimental): kết xuất `DisplayList` thành văn bản để so golden, so
-//! golden an toàn, [`FakeHost`] là môi trường giả cho [`UiHost`](crate::app::UiHost), và [`Harness`] chạy
-//! cả một [`UiApp`](crate::app::UiApp) trên `FakeHost` với thời gian ảo (có sẵn hàm bơm input: `click`, `press`,
-//! `type_text`...) và [`audit_targets`] kiểm vùng bấm tối thiểu.
+//! Test tools for the UI layer (experimental): dump a `DisplayList` to text for golden comparison, safe golden
+//! comparison, [`FakeHost`] as a fake environment for [`UiHost`](crate::app::UiHost), and [`Harness`], which runs a
+//! whole [`UiApp`](crate::app::UiApp) on `FakeHost` with virtual time (with ready-made input injectors: `click`,
+//! `press`, `type_text`...) and [`audit_targets`], which checks minimum hit areas.
 //!
-//! Golden là tệp văn bản (thường ở `tests/golden/<suite>/<ca>.txt`) sinh bằng [`dump_display_list`]. Chỉ ghi
-//! lại khi đặt biến môi trường `MACON_UI_UPDATE_GOLDEN=1`; khi lệch, [`assert_golden`] panic kèm diff theo
-//! dòng. Reviewer phải đọc diff golden trong PR.
+//! Goldens are text files (usually in `tests/golden/<suite>/<case>.txt`) produced with [`dump_display_list`]. They
+//! are rewritten only when the environment variable `MACON_UI_UPDATE_GOLDEN=1` is set; on a mismatch,
+//! [`assert_golden`] panics with a line diff. Reviewers must read golden diffs in the PR.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -175,17 +175,18 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
     }
 }
 
-/// Experimental: Kết xuất `DisplayList` thành văn bản xác định, mỗi primitive một dòng (kết thúc bằng
-/// `\n`), nội dung của `clip`/`viewport` thụt vào 2 dấu cách.
+/// Experimental: Dump a `DisplayList` to deterministic text, one primitive per line (ending with `\n`), with the
+/// content of `clip`/`viewport` indented by 2 spaces.
 ///
-/// Số in 2 chữ số thập phân, màu in `#RRGGBBAA` (màu có kênh NaN in `nan`), chữ in bằng `{:?}`. Mỗi
-/// span của chữ in thêm một dòng thụt 2 dấu cách ngay dưới dòng `text`:
-/// `span <đầu>..<cuối> size=<cỡ hoặc -> color=<màu hoặc ->` (khoảng byte UTF-8). Hình clip lạ (biến
-/// thể tương lai) in `clip other(<Debug>)`, primitive lạ in `other`:
+/// Numbers are printed with 2 decimals, colors as `#RRGGBBAA` (a color with a NaN channel prints `nan`), text with
+/// `{:?}`. Each text span prints one more line indented by 2 spaces right below the `text` line:
+/// `span <start>..<end> size=<size or -> color=<color or ->` (UTF-8 byte range). An unknown clip shape (future
+/// variant) prints `clip other(<Debug>)`, an unknown primitive `other`:
 ///
-/// Độ đậm và kiểu nghiêng chỉ in khi khác mặc định, ở cuối dòng: ` weight=<wght>` rồi
-/// ` style=<Italic|Oblique>` (dòng `span`: cả `Normal`). Dòng `text` in khi khác `FontWeight::NORMAL`/`FontStyle::Normal`; dòng `span`
-/// in khi span tự đặt giá trị (kể cả giá trị thường, vì nó đè kiểu của cả đoạn).
+/// Weight and slant style are printed only when not default, at the end of the line: ` weight=<wght>` then
+/// ` style=<Italic|Oblique>` (on a `span` line: also `Normal`). The `text` line prints them when they differ from
+/// `FontWeight::NORMAL`/`FontStyle::Normal`; a `span` line prints them when the span sets its own value (including the
+/// normal value, since it overrides the style of the whole piece of text).
 ///
 /// ```text
 /// rect 0.00,0.00 1280.00x36.00 fill=#1E1E1EFF r=0.00 border=none
@@ -195,22 +196,23 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///   rect ...
 /// ```
 ///
-/// Viền in `border=<độ dày>/<màu>`; viewport in `viewport <hình> bg=<màu>`; ảnh in `image <đích> src=<vùng pixel hoặc all>
-/// sampling=<cách lấy mẫu> opacity=<độ đục>` trên một dòng, không có tay cầm texture (nó không xác định giữa các lần chạy);
-/// path in `path <dịch> segments=<số đoạn> fill=<luật>|stroke=<độ rộng> color=<màu>` (hình của path không in: so `Path`
-/// bằng `==`).
+/// A border prints as `border=<thickness>/<color>`; a viewport as `viewport <shape> bg=<color>`; an image as
+/// `image <destination> src=<pixel region or all> sampling=<sampling mode> opacity=<opacity>` on one line, without the
+/// texture handle (it is not deterministic between runs); a path as
+/// `path <translation> segments=<segment count> fill=<rule>|stroke=<width> color=<color>` (the path's shape is not
+/// printed: compare `Path` with `==`).
 pub fn dump_display_list(list: &DisplayList) -> String {
     let mut out = String::new();
     dump_into(list, 0, &mut out);
     out
 }
 
-/// Experimental: So `actual` với tệp golden `path`. Đặt `MACON_UI_UPDATE_GOLDEN=1` thì ghi (tạo thư mục
-/// cha nếu cần) thay vì so; ngược lại lệch (hoặc thiếu tệp) thì panic kèm diff theo dòng. Dấu xuống dòng
-/// `\r\n` và `\n` coi như nhau.
+/// Experimental: Compare `actual` with the golden file `path`. With `MACON_UI_UPDATE_GOLDEN=1` it writes (creating
+/// the parent directory if needed) instead of comparing; otherwise a mismatch (or a missing file) panics with a line
+/// diff. Line endings `\r\n` and `\n` are treated as the same.
 ///
 /// # Panics
-/// Khi golden lệch hoặc thiếu, hoặc không ghi được tệp.
+/// When the golden mismatches or is missing, or the file cannot be written.
 #[track_caller]
 pub fn assert_golden(path: impl AsRef<Path>, actual: &str) {
     let update = std::env::var(UPDATE_ENV).is_ok_and(|v| v == "1");

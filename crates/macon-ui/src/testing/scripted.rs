@@ -18,18 +18,18 @@ use crate::engine::input::{ButtonState, PointerButton};
 use crate::engine::platform::{App, Context, PlatformEvent};
 use crate::runtime::Ui;
 
-/// Experimental: Số liệu của một lần chạy [`run_scripted_app`], đếm được và xác định (không phải thời gian
-/// tường): dùng làm ngân sách công việc trong test.
+/// Experimental: Figures from one [`run_scripted_app`] run, countable and deterministic (not wall-clock time): used as
+/// a work budget in tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct ScriptedRun {
-    /// Số sự kiện engine thực sự chuyển tới `UiApp` trong lượt này (mỗi lần `App::event`): `Resized` đầu, các sự
-    /// kiện kịch bản có mốc không quá `duration` (sự kiện mốc sau đó không bao giờ được phát nên không đếm),
-    /// `Timer`, `Woken`, `ClipboardText`, `RedrawRequested`: cùng tập mà `max_events` của engine đếm.
+    /// Number of events the engine actually delivered to `UiApp` in this run (each `App::event`): the first `Resized`,
+    /// script events timed no later than `duration` (later ones are never emitted so not counted),
+    /// `Timer`, `Woken`, `ClipboardText`, `RedrawRequested`: the same set the engine's `max_events` counts.
     pub events: usize,
-    /// Số khung (`RedrawRequested`) đã phát.
+    /// Number of frames (`RedrawRequested`) emitted.
     pub frames: usize,
-    /// Số lần `Ui::view` được gọi trong lần chạy này.
+    /// Number of times `Ui::view` was called in this run.
     pub views: usize,
 }
 
@@ -71,42 +71,46 @@ fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, E
     Ok(out)
 }
 
-/// Experimental: Chạy `app` (đã bọc) trên `headless` thật, đồng hồ ảo (`TimeMode::Virtual`: không ngủ, xác
-/// định), tới mốc `duration` hoặc tới khi app `exit`, phát `script` đúng mốc. App được mượn nên sau khi chạy
-/// còn đọc được layout, runtime, `view_count`, `last_error`. Có thể gọi lại trên cùng `app` (mỗi lần gửi
-/// `Resized` đầu); hợp đồng giữa hai lượt ở đoạn "Chạy lại" dưới đây.
+/// Experimental: Runs `app` (wrapped) on the real `headless` with a virtual clock (`TimeMode::Virtual`: no sleeping,
+/// deterministic), up to time `duration` or until the app calls `exit`, emitting `script` at the right times. The app
+/// is borrowed so layout, runtime, `view_count`, `last_error` can still be read after the run. Can be called again on
+/// the same `app` (each sends the first `Resized`); the contract between two runs is in the "Rerunning" section below.
 ///
-/// Mọi lỗi trước khi engine giao sự kiện đầu tiên (kịch bản không hợp lệ, `Error::Font`, `Error::Budget` do
-/// tràn mốc) trả về mà KHÔNG đổi `app`: hẹn giờ UI và chuỗi nhấp của lượt trước còn nguyên.
+/// All errors before the engine delivers the first event (invalid script, `Error::Font`, `Error::Budget` due to time
+/// overflow) return WITHOUT changing `app`: the previous run's UI timers and click chain are intact.
 ///
-/// Lỗi dựng khung (`UiError`) KHÔNG làm hàm này trả `Err`: khung lỗi giữ nguyên cây và layout tốt cuối, lỗi
-/// nằm ở [`UiApp::last_error`] (của lần dựng gần nhất) để người gọi tự kiểm; [`run_scripted`] thì trả `Err`.
+/// Frame build errors (`UiError`) do NOT make this function return `Err`: a failed frame keeps the last good tree and
+/// layout, the error is in [`UiApp::last_error`] (of the latest build) for the caller to check; [`run_scripted`] does
+/// return `Err`.
 ///
-/// `script` là các cặp (mốc tính từ lúc bắt đầu, sự kiện); sự kiện do engine sở hữu (`RedrawRequested`,
-/// `Woken`, `Timer`, `Frame`) bị từ chối bằng `Error::InvalidEvent` TRƯỚC khi chạy. Sự kiện kịch bản có mốc
-/// `0` được phát trước khung đầu của lần chạy nên hit-test trên layout và chỉ mục input CÓ SẴN: với `app`
-/// mới thì chưa có gì (input không trúng widget nào), nên đặt mốc `> 0` cho input vào widget. Chạy lại một
-/// `app` đã có layout thì layout và chỉ mục của khung cuối lần chạy trước còn nguyên qua `Resized` (nó chỉ
-/// đánh dấu dựng lại và xin khung), nên input mốc `0` hit-test trên layout CŨ đó, không phải layout ở `size`
-/// mới. Muốn lượt chạy sạch thì dùng `UiApp` mới. Sự kiện có mốc sau `duration` không bao giờ được phát.
+/// `script` is pairs of (time from start, event); events owned by the engine (`RedrawRequested`, `Woken`, `Timer`,
+/// `Frame`) are rejected with `Error::InvalidEvent` BEFORE running. Script events timed `0` are emitted before the
+/// run's first frame so they hit-test on the EXISTING layout and input index: with a new `app` there is nothing yet
+/// (input hits no widget), so give input aimed at widgets a time `> 0`. When rerunning an `app` with a layout, the
+/// layout and index of the previous run's last frame survive the `Resized` (it only marks for rebuild and requests a
+/// frame), so time-`0` input hit-tests on that OLD layout, not the layout at the new `size`. For a clean run use a new
+/// `UiApp`. Events timed after `duration` are never emitted.
 ///
-/// # Chạy lại
-/// Mỗi lượt có engine, đồng hồ ảo và bộ hẹn giờ mới (`TimerId` đếm lại từ đầu). Giữ qua lượt: trạng thái app,
-/// layout, chỉ mục input, state widget (focus, nhấn, hover), `view_count`, `last_error`. Bỏ ở đầu lượt: hẹn
-/// giờ nội bộ của UI (hạn nhấp đúp) đang treo và chuỗi nhấp gắn với nó, nên lần nhấp đầu của lượt sau đếm lại
-/// từ 1 (`click_count`). Hẹn giờ của chính app (`Timer` đã hẹn qua `UiCx`) cũng mất cùng engine cũ: app không
-/// được giữ `TimerId` của lượt trước, và hẹn giờ đang treo ở cuối lượt trước không bao giờ bắn.
+/// # Rerunning
+/// Each run has a new engine, virtual clock and timer scheduler (`TimerId` counts from the start again). Kept across
+/// runs: app state, layout, input index, widget state (focus, pressed, hover), `view_count`, `last_error`. Dropped at
+/// the start of a run: pending internal UI timers (double-click deadline) and the click chain tied to them, so the
+/// first click of the next run counts from 1 again (`click_count`). The app's own timers (`Timer` scheduled via `UiCx`)
+/// are also lost with the old engine: the app must not keep a previous run's `TimerId`, and a timer pending at the end
+/// of the previous run never fires.
 ///
-/// Vẽ thật chỉ khi `app` để `with_draw(true)` (mặc định của `UiApp::new`); khi đó cần adapter GPU. Test không
-/// GPU dùng `UiApp::new(..).with_draw(false)`.
+/// Real painting only when `app` is left at `with_draw(true)` (the `UiApp::new` default); that needs a GPU adapter.
+/// Tests without a GPU use `UiApp::new(..).with_draw(false)`.
 ///
 /// # Errors
-/// `Error::Font` khi máy không có font hệ thống; `Error::InvalidEvent` khi kịch bản có sự kiện không hợp lệ (trước hết là sự kiện do engine sở hữu);
-/// `Error::Budget` khi kịch bản có quá `MAX_SCRIPT_EVENTS` sự kiện, khi mốc tràn `Instant`, hoặc khi lượt chạy phát cho
-/// app nhiều hơn `max_events` sự kiện (app tự xin khung hay tự hẹn giờ mãi). Hàm này **không cho đặt** `max_events`:
-/// nó dùng giá trị mặc định `DEFAULT_MAX_EVENTS` (1 000 000) của `HeadlessConfig::new`; mỗi sự kiện kịch bản, `Resized`
-/// đầu, `Timer`, `Woken`, khung và `ClipboardText` tính một (cùng cách đếm với [`ScriptedRun::events`]);
-/// `Error::InvalidSize` khi `size` không hợp lệ.
+/// `Error::Font` when the machine has no system fonts; `Error::InvalidEvent` when the script has an invalid event
+/// (first of all engine-owned events);
+/// `Error::Budget` when the script has more than `MAX_SCRIPT_EVENTS` events, when a time overflows `Instant`, or when
+/// the run emits more than `max_events` events to the app (the app requests frames or sets timers forever). This
+/// function **does not let you set** `max_events`: it uses the `HeadlessConfig::new` default `DEFAULT_MAX_EVENTS`
+/// (1,000,000); each script event, the first `Resized`, `Timer`, `Woken`, frame and `ClipboardText` counts as one (the
+/// same counting as [`ScriptedRun::events`]);
+/// `Error::InvalidSize` when `size` is invalid.
 pub fn run_scripted_app<A: Ui>(
     app: &mut UiApp<A>,
     size: Size,
@@ -137,14 +141,14 @@ where
     })
 }
 
-/// Experimental: Chạy `app` trên `headless` thật với kịch bản input theo thời gian ảo rồi trả lại app để
-/// kiểm trạng thái. Bọc app bằng `UiApp::new(app).with_draw(false)` (không GPU). Xem [`run_scripted_app`] cho
-/// quy tắc mốc và lỗi; cần layout hay số liệu thì dùng hàm đó.
+/// Experimental: Runs `app` on the real `headless` with an input script in virtual time then returns the app for state
+/// checks. Wraps the app with `UiApp::new(app).with_draw(false)` (no GPU). See [`run_scripted_app`] for the timing and
+/// error rules; use that function if you need layout or figures.
 ///
 /// # Errors
-/// Như [`run_scripted_app`]; thêm nữa, nếu lần dựng khung gần nhất lỗi (`UiApp::last_error`, ví dụ cây `view`
-/// trùng khóa) thì trả `Error::EventLoop` mang chữ của `UiError`: `engine::Error` không có biến thể riêng cho
-/// lỗi UI và chữ ký theo đặc tả 4.16 giữ nguyên. Cần kiểu lỗi chính xác thì dùng [`run_scripted_app`].
+/// As [`run_scripted_app`]; additionally, if the latest frame build failed (`UiApp::last_error`, e.g. a `view` tree
+/// with duplicate keys) it returns `Error::EventLoop` carrying the `UiError` text: `engine::Error` has no dedicated
+/// variant for UI errors and the signature per spec 4.16 is kept. For the exact error type use [`run_scripted_app`].
 pub fn run_scripted<A: Ui + 'static>(
     app: A,
     size: Size,
@@ -159,14 +163,14 @@ where
     // `into_app` bỏ phần còn lại của `UiApp`, kể cả `last_error`: báo trước khi bỏ, không để khung lỗi thành `Ok`.
     if let Some(e) = app.last_error() {
         return Err(Error::EventLoop(format!(
-            "UiApp không dựng được khung: {e}"
+            "UiApp could not build a frame: {e}"
         )));
     }
     Ok(app.into_app())
 }
 
-/// Experimental: Ba sự kiện của một lần nhấp nút chính tại `position` cùng mốc `at`: rê tới, nhấn, nhả (như
-/// [`Harness::click_at`](crate::testing::Harness::click_at)). Nối vào kịch bản của [`run_scripted`].
+/// Experimental: The three events of one primary-button click at `position` with the same time `at`: move, press,
+/// release (like [`Harness::click_at`](crate::testing::Harness::click_at)). Append to a [`run_scripted`] script.
 pub fn click_events(at: Duration, position: Point) -> Vec<(Duration, PlatformEvent)> {
     let button = |state| PlatformEvent::PointerButton {
         button: PointerButton::Primary,

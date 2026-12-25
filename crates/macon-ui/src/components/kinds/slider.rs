@@ -10,7 +10,7 @@ pub(crate) const NATURAL_WIDTH: f32 = 160.0;
 /// Sai số nhỏ nhất (tính bằng bước) khi hỏi một giá trị có nằm trên nấc không: `0.3 / 0.1` là `2.9999999999999996`. Xem [`Slider::near`].
 const NEAR: f64 = 1e-6;
 
-/// Experimental: Thanh trượt chọn một số; đưa vào [`Element::slider`](crate::components::Element::slider).
+/// Experimental: A slider that picks a number; pass it to [`Element::slider`](crate::components::Element::slider).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slider<Msg> {
     /// Đúng số app đưa; [`Slider::value`] mới là số đã kẹp (khoảng có thể đặt sau).
@@ -23,8 +23,8 @@ pub struct Slider<Msg> {
 }
 
 impl<Msg> Slider<Msg> {
-    /// Experimental: Thanh trượt đang ở `value`, khoảng `0.0..=1.0`, không có bước. `on_change` nhận giá trị mới mỗi khi người dùng
-    /// đổi nó, kể cả **trong lúc kéo** (xem [`crate::widgets::slider`]).
+    /// Experimental: A slider currently at `value`, range `0.0..=1.0`, with no step. `on_change` receives the new value
+    /// each time the user changes it, including **while dragging** (see [`crate::widgets::slider`]).
     #[must_use]
     pub fn new(value: f64, on_change: impl Fn(f64) -> Msg + Send + Sync + 'static) -> Self {
         Self {
@@ -36,7 +36,8 @@ impl<Msg> Slider<Msg> {
         }
     }
 
-    /// Experimental: Khoảng `min..=max`; `min > max` thì đổi chỗ. Cận hay độ dài không hữu hạn thì lời gọi không có tác dụng.
+    /// Experimental: The range `min..=max`; if `min > max` they are swapped. If a bound or the length is not finite,
+    /// the call has no effect.
     #[must_use]
     pub fn range(mut self, min: f64, max: f64) -> Self {
         if min.is_finite() && max.is_finite() && (max - min).is_finite() {
@@ -45,15 +46,16 @@ impl<Msg> Slider<Msg> {
         self
     }
 
-    /// Experimental: Bước, tính từ `min`: người dùng chỉ chọn được `min`, `min + step`, … và `max` (luôn chọn được, kể cả khi khoảng
-    /// không chia hết). Không hữu hạn, `<= 0`, hay nhỏ tới mức `f64` không phân biệt được hai nấc trong khoảng là không có bước. Giá trị app đưa vào **không** bị làm tròn theo bước.
+    /// Experimental: The step, counted from `min`: the user can only pick `min`, `min + step`, … and `max` (always
+    /// pickable, even when the range is not evenly divisible). Not finite, `<= 0`, or so small that `f64` cannot tell
+    /// two notches apart within the range means no step. The value the app passes in is **not** rounded to the step.
     #[must_use]
     pub fn step(mut self, step: f64) -> Self {
         self.step = (step.is_finite() && step > 0.0).then_some(step);
         self
     }
 
-    /// Experimental: Giá trị đang hiện: số app đưa, đã kẹp vào khoảng; `NaN` là `min`.
+    /// Experimental: The value being shown: the number the app passed, clamped to the range; `NaN` is `min`.
     #[must_use]
     pub fn value(&self) -> f64 {
         if self.value.is_nan() {
@@ -63,13 +65,13 @@ impl<Msg> Slider<Msg> {
         }
     }
 
-    /// Experimental: Cận dưới.
+    /// Experimental: Lower bound.
     #[must_use]
     pub fn min(&self) -> f64 {
         self.min
     }
 
-    /// Experimental: Cận trên.
+    /// Experimental: Upper bound.
     #[must_use]
     pub fn max(&self) -> f64 {
         self.max

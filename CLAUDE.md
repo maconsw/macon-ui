@@ -1,6 +1,11 @@
 # CLAUDE.md
 
-Hướng dẫn cho người và công cụ làm việc trong repo `macon-ui`. Hiện chỉ có mục CODEMAP.
+Hướng dẫn cho người và công cụ làm việc trong repo `macon-ui`.
+
+## Ngôn ngữ
+
+- Tiếng Anh: rustdoc (`///`, `//!`) của mục CÔNG KHAI, gồm `//!` của module công khai, và chuỗi `Display` của lỗi công khai.
+- Tiếng Việt: comment thường (`//`) và rustdoc của mục không công khai (gồm module riêng tư, trừ mục được `pub use` ra ngoài).
 
 ## CODEMAP
 

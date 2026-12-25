@@ -21,7 +21,7 @@ pub(crate) const MAX_RATIO: f32 = 0.95;
 /// Phần của ô mới khi thả vào mép ngoài của dock.
 const EDGE_SHARE: f32 = 0.25;
 
-/// Experimental: Id của một nhóm tab trong một [`DockTree`]; không bao giờ được cấp lại trong cây đó.
+/// Experimental: The id of a tab group in a [`DockTree`]; never reissued within that tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GroupId(u64);
 
@@ -32,7 +32,7 @@ impl GroupId {
     }
 }
 
-/// Experimental: Id của một chia trong một [`DockTree`]; không bao giờ được cấp lại trong cây đó.
+/// Experimental: The id of a split in a [`DockTree`]; never reissued within that tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SplitId(u64);
 
@@ -43,129 +43,131 @@ impl SplitId {
     }
 }
 
-/// Experimental: Một phía của nhóm hay của cả dock.
+/// Experimental: A side of a group or of the whole dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockSide {
-    /// Bên trái.
+    /// The left side.
     Left,
-    /// Bên phải.
+    /// The right side.
     Right,
-    /// Phía trên.
+    /// The top.
     Top,
-    /// Phía dưới.
+    /// The bottom.
     Bottom,
 }
 
-/// Experimental: Chỗ đặt một bảng.
+/// Experimental: Where to place a panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DockTarget {
-    /// Vào nhóm `group`; `index` là vị trí của bảng trong nhóm SAU thao tác.
+    /// Into group `group`; `index` is the panel's position in the group AFTER the operation.
     Group {
-        /// Nhóm đích.
+        /// The destination group.
         group: GroupId,
-        /// Vị trí trong nhóm sau thao tác.
+        /// The position in the group after the operation.
         index: usize,
     },
-    /// Chia đôi nhóm `group`, bảng nằm ở phía `side`.
+    /// Splits group `group` in two, with the panel on side `side`.
     Beside {
-        /// Nhóm bị chia.
+        /// The group being split.
         group: GroupId,
-        /// Phía của bảng.
+        /// The panel's side.
         side: DockSide,
     },
-    /// Mép ngoài của cả dock. Trên cây rỗng: tạo nhóm đầu tiên.
+    /// The outer edge of the whole dock. On an empty tree: creates the first group.
     Edge(DockSide),
 }
 
-/// Experimental: Một lệnh sửa cây. Widget phát nó; app gọi [`DockTree::apply`], hay bỏ qua để từ chối.
+/// Experimental: A tree edit command. The widget emits it; the app calls [`DockTree::apply`], or ignores it to refuse.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum DockAction {
-    /// Chọn bảng trong nhóm của nó.
+    /// Selects a panel in its group.
     Activate(Key),
-    /// Đóng bảng. Nhóm hết bảng thì bị gỡ và ô bên cạnh chiếm chỗ.
+    /// Closes a panel. A group with no panels left is removed and the neighboring pane takes its place.
     Close(Key),
-    /// Đổi tỉ lệ của một chia.
+    /// Changes the ratio of a split.
     Resize {
-        /// Chia được đổi.
+        /// The split being changed.
         split: SplitId,
-        /// Phần của ô đầu; số hữu hạn ngoài `[0.05, 0.95]` thì kẹp lại.
+        /// The first pane's share; a finite number outside `[0.05, 0.95]` is clamped.
         ratio: f32,
     },
-    /// Chuyển bảng tới chỗ khác và chọn nó.
+    /// Moves a panel elsewhere and selects it.
     Move {
-        /// Bảng được chuyển.
+        /// The panel being moved.
         panel: Key,
-        /// Chỗ mới.
+        /// The new place.
         to: DockTarget,
     },
 }
 
-/// Experimental: Vì sao một thao tác hay một [`DockSpec`] bị từ chối. Cây không đổi khi có lỗi.
+/// Experimental: Why an operation or a [`DockSpec`] was rejected. The tree is unchanged on error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DockError {
-    /// Khoá đã có trong cây, hoặc lặp lại trong dữ liệu nạp vào.
+    /// The key is already in the tree, or repeated in the loaded data.
     DuplicatePanel(Key),
-    /// Không có bảng này.
+    /// No such panel.
     UnknownPanel(Key),
-    /// Không có nhóm này.
+    /// No such group.
     UnknownGroup(GroupId),
-    /// Không có chia này.
+    /// No such split.
     UnknownSplit(SplitId),
-    /// Vị trí ngoài nhóm đích.
+    /// Position outside the destination group.
     IndexOutOfRange,
-    /// Tỉ lệ không hữu hạn, hoặc (trong spec) ngoài `[0.05, 0.95]`.
+    /// The ratio is not finite, or (in a spec) outside `[0.05, 0.95]`.
     InvalidRatio,
-    /// Spec có nhóm không bảng nào, hoặc `Empty` làm con của một chia.
+    /// The spec has a group with no panels, or `Empty` as a child of a split.
     EmptyGroup,
-    /// Spec chọn một tab không có.
+    /// The spec selects a tab that does not exist.
     InvalidActive,
-    /// Cây sâu quá 32 tầng.
+    /// The tree is more than 32 levels deep.
     TooDeep,
 }
 
 impl fmt::Display for DockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DuplicatePanel(key) => write!(f, "bảng {:?} đã có trong dock", key.as_str()),
-            Self::UnknownPanel(key) => write!(f, "dock không có bảng {:?}", key.as_str()),
-            Self::UnknownGroup(id) => write!(f, "dock không có nhóm {}", id.0),
-            Self::UnknownSplit(id) => write!(f, "dock không có chia {}", id.0),
-            Self::IndexOutOfRange => f.write_str("vị trí nằm ngoài nhóm đích"),
-            Self::InvalidRatio => f.write_str("tỉ lệ của chia không hợp lệ"),
-            Self::EmptyGroup => f.write_str("bố cục có nhóm không bảng nào"),
-            Self::InvalidActive => f.write_str("bố cục chọn một tab không có"),
-            Self::TooDeep => write!(f, "dock sâu quá {MAX_DEPTH} tầng"),
+            Self::DuplicatePanel(key) => {
+                write!(f, "panel {:?} is already in the dock", key.as_str())
+            }
+            Self::UnknownPanel(key) => write!(f, "the dock has no panel {:?}", key.as_str()),
+            Self::UnknownGroup(id) => write!(f, "the dock has no group {}", id.0),
+            Self::UnknownSplit(id) => write!(f, "the dock has no split {}", id.0),
+            Self::IndexOutOfRange => f.write_str("index is outside the target group"),
+            Self::InvalidRatio => f.write_str("invalid split ratio"),
+            Self::EmptyGroup => f.write_str("the layout has a group with no panels"),
+            Self::InvalidActive => f.write_str("the layout selects a tab that does not exist"),
+            Self::TooDeep => write!(f, "the dock is deeper than {MAX_DEPTH} levels"),
         }
     }
 }
 
 impl std::error::Error for DockError {}
 
-/// Experimental: Dữ liệu trần để app tự lưu bố cục. `clone`, `==`, `Debug` và `drop` của kiểu này đệ quy theo độ sâu (mã sinh tự
-/// động); chỉ [`DockTree::from_spec`] bảo đảm chịu được spec sâu tuỳ ý.
+/// Experimental: Bare data for the app to store a layout itself. This type's `clone`, `==`, `Debug` and `drop` recurse
+/// by depth (derived code); only [`DockTree::from_spec`] guarantees it can cope with an arbitrarily deep spec.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DockSpec {
-    /// Không có bảng nào; chỉ hợp lệ ở gốc.
+    /// No panels; only valid at the root.
     Empty,
-    /// Một nhóm tab.
+    /// A tab group.
     Tabs {
-        /// Các bảng theo thứ tự tab.
+        /// The panels in tab order.
         panels: Vec<Key>,
-        /// Vị trí của tab đang chọn.
+        /// The position of the selected tab.
         active: usize,
     },
-    /// Hai ô cạnh nhau.
+    /// Two panes side by side.
     Split {
-        /// Hướng xếp.
+        /// The arrangement direction.
         axis: SplitAxis,
-        /// Phần của ô đầu, trong `[0.05, 0.95]`.
+        /// The first pane's share, within `[0.05, 0.95]`.
         ratio: f32,
-        /// Ô trái hay trên.
+        /// The left or top pane.
         first: Box<DockSpec>,
-        /// Ô phải hay dưới.
+        /// The right or bottom pane.
         second: Box<DockSpec>,
     },
 }
@@ -190,9 +192,9 @@ pub(crate) struct DockSplit {
     pub(crate) second: DockNode,
 }
 
-/// Experimental: Bố cục của một dock, do app giữ: khung chia lồng nhau, mỗi ô là một nhóm tab.
+/// Experimental: The layout of a dock, kept by the app: nested split frames, each pane a tab group.
 ///
-/// `==` so cả id và bộ đếm id; so bố cục thì so `to_spec()`.
+/// `==` compares ids and id counters too; to compare layouts compare `to_spec()`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DockTree {
     root: Option<DockNode>,
@@ -203,8 +205,8 @@ pub struct DockTree {
 }
 
 impl DockTree {
-    /// Experimental: Một nhóm chứa `panels` theo thứ tự, chọn bảng đầu; không có bảng nào thì cây rỗng. Khoá lặp lại trả
-    /// [`DockError::DuplicatePanel`].
+    /// Experimental: A group containing `panels` in order, with the first panel selected; with no panels the tree is
+    /// empty. A repeated key returns [`DockError::DuplicatePanel`].
     pub fn new(panels: impl IntoIterator<Item = Key>) -> Result<Self, DockError> {
         let panels: Vec<Key> = panels.into_iter().collect();
         if panels.is_empty() {
@@ -235,7 +237,7 @@ impl DockTree {
         self.splits.get(&id)
     }
 
-    /// Experimental: Nhóm đang chứa `panel`.
+    /// Experimental: The group containing `panel`.
     #[must_use]
     pub fn group_of(&self, panel: &Key) -> Option<GroupId> {
         self.groups
@@ -244,7 +246,7 @@ impl DockTree {
             .map(|(id, _)| *id)
     }
 
-    /// Experimental: Thêm bảng mới tại `to` và chọn nó.
+    /// Experimental: Adds a new panel at `to` and selects it.
     pub fn insert(&mut self, panel: Key, to: DockTarget) -> Result<(), DockError> {
         if self.group_of(&panel).is_some() {
             return Err(DockError::DuplicatePanel(panel));
@@ -255,7 +257,7 @@ impl DockTree {
         Ok(())
     }
 
-    /// Experimental: Thực hiện một lệnh. `Ok(true)`: cây có đổi.
+    /// Experimental: Performs a command. `Ok(true)`: the tree changed.
     pub fn apply(&mut self, action: DockAction) -> Result<bool, DockError> {
         match action {
             DockAction::Activate(panel) => {
@@ -287,7 +289,7 @@ impl DockTree {
         }
     }
 
-    /// Experimental: Bố cục dưới dạng dữ liệu trần để lưu (không có id).
+    /// Experimental: The layout as bare data for saving (no ids).
     #[must_use]
     pub fn to_spec(&self) -> DockSpec {
         enum Step {
@@ -327,11 +329,12 @@ impl DockTree {
         built.pop().unwrap_or(DockSpec::Empty)
     }
 
-    /// Experimental: Dựng lại cây từ dữ liệu đã lưu, với id mới. Kiểm hết mọi bất biến; spec sâu tuỳ ý không làm tràn
-    /// ngăn xếp.
+    /// Experimental: Rebuilds a tree from saved data, with new ids. Checks all invariants; an arbitrarily deep spec
+    /// does not overflow the stack.
     ///
-    /// Id của nhóm và chia bắt đầu lại từ 0 ở mỗi cây mới, mà widget `Dock` lấy khoá từ id. App thay cả cây (nạp bố
-    /// cục, đặt lại) đúng lúc người dùng đang kéo vạch thì lần kéo có thể chuyển sang một chia khác cùng trục.
+    /// Group and split ids restart from 0 in each new tree, and the `Dock` widget takes keys from ids. If the app
+    /// replaces the whole tree (loading a layout, resetting) while the user is dragging a divider, the drag may move to
+    /// another split on the same axis.
     pub fn from_spec(spec: DockSpec) -> Result<Self, DockError> {
         if spec == DockSpec::Empty {
             return Ok(Self::empty());

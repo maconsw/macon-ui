@@ -9,7 +9,7 @@ use crate::engine::geometry::Size;
 use crate::engine::graphics::texture::{PixelRegion, TextureHandle};
 use crate::layout_types::MAX_DIMENSION;
 
-/// Experimental: Texture và cỡ của nó. Không sở hữu texture.
+/// Experimental: A texture and its size. Does not own the texture.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ImageSource {
@@ -23,7 +23,7 @@ pub struct ImageSource {
 }
 
 impl ImageSource {
-    /// Experimental: Ảnh từ `texture` cỡ `width × height` pixel.
+    /// Experimental: Image from a `texture` of `width × height` pixels.
     pub fn new(texture: TextureHandle, width: u32, height: u32) -> Self {
         Self {
             texture: Some(texture),
@@ -31,7 +31,7 @@ impl ImageSource {
         }
     }
 
-    /// Experimental: Giữ chỗ cho ảnh `width × height` pixel chưa có texture: có cỡ, không vẽ ảnh.
+    /// Experimental: Placeholder for a `width × height` pixel image with no texture yet: has a size, paints no image.
     pub fn placeholder(width: u32, height: u32) -> Self {
         Self {
             texture: None,
@@ -42,16 +42,17 @@ impl ImageSource {
         }
     }
 
-    /// Experimental: Chỉ dùng vùng `region` (pixel) của ảnh, ví dụ một sprite trong atlas. Cỡ tự nhiên theo vùng; phần
-    /// ngoài ảnh bị cắt bỏ, nên vùng nằm hẳn ngoài ảnh có cỡ 0 và không vẽ gì.
+    /// Experimental: Uses only the `region` (pixels) of the image, for example a sprite in an atlas. The natural size
+    /// follows the region; the part outside the image is cut off, so a region entirely outside has size 0 and paints
+    /// nothing.
     #[must_use]
     pub fn region(mut self, region: PixelRegion) -> Self {
         self.region = Some(region);
         self
     }
 
-    /// Experimental: Số pixel ảnh trên mỗi dp (ảnh `@2x`: `2.0`; mặc định `1.0`). Giá trị không hữu hạn hay ≤ 0 làm
-    /// cỡ tự nhiên bằng 0.
+    /// Experimental: Image pixels per dp (`@2x` image: `2.0`; default `1.0`). A non-finite or ≤ 0 value makes the
+    /// natural size 0.
     #[must_use]
     pub fn density(mut self, px_per_dp: f32) -> Self {
         self.density = px_per_dp;
@@ -82,28 +83,29 @@ impl ImageSource {
     }
 }
 
-/// Experimental: Cách đặt ảnh vào vùng nội dung khi tỉ lệ hoặc cỡ của hai bên khác nhau.
+/// Experimental: How the image is placed in the content area when the aspect ratios or sizes of the two differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum ImageFit {
-    /// Giữ tỉ lệ, vừa trong vùng, căn giữa.
+    /// Keeps the aspect ratio, fits inside the area, centered.
     #[default]
     Contain,
-    /// Giữ tỉ lệ, phủ kín vùng, căn giữa; phần thừa bị cắt.
+    /// Keeps the aspect ratio, covers the area, centered; the excess is cut.
     Cover,
-    /// Lấp đầy vùng, chấp nhận méo.
+    /// Fills the area, accepting distortion.
     Fill,
-    /// Đúng cỡ tự nhiên, căn giữa.
+    /// Exactly the natural size, centered.
     None,
 }
 
-/// Experimental: Mô tả một phần tử ảnh; dựng phần tử bằng [`Element::image`].
+/// Experimental: Describes an image element; build the element with [`Element::image`].
 ///
-/// Cỡ tự nhiên (dp) là `pixel / density`. Một trục đã định (`Fixed`, hay `Fill` theo chiều ngang) và trục kia `Hug`
-/// thì trục kia theo tỉ lệ ảnh; `Fill` chiều dọc với rộng `Hug` thì rộng giữ cỡ tự nhiên. `min`/`max` thắng tỉ lệ;
-/// khi cả hai trục `Hug`, cao bị `max` kẹp thì rộng co theo. `Align::Stretch` không giãn ảnh `Hug`. Ô của `split_pane`
-/// luôn đầy trục phụ, nên ảnh đặt thẳng làm ô bị giãn khung (ảnh vẫn đúng tỉ lệ nhờ `fit`). Ảnh không nhận focus và
-/// không xử lý input.
+/// The natural size (dp) is `pixel / density`. With one axis determined (`Fixed`, or `Fill` horizontally) and the other
+/// `Hug`, the other follows the image aspect ratio; vertical `Fill` with a `Hug` width keeps the natural width.
+/// `min`/`max` win over the ratio; when both axes are `Hug` and the height is clamped by `max`, the width shrinks with
+/// it. `Align::Stretch` does not stretch a `Hug` image. A `split_pane` pane always fills the cross axis, so an image
+/// placed directly as a pane has its frame stretched (the picture keeps its ratio thanks to `fit`). An image takes no
+/// focus and handles no input.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Image {
@@ -114,7 +116,7 @@ pub struct Image {
 }
 
 impl Image {
-    /// Experimental: Ảnh từ `source`, `Contain`, độ đục 1.
+    /// Experimental: Image from `source`, `Contain`, opacity 1.
     pub fn new(source: ImageSource) -> Self {
         Self {
             source,
@@ -124,21 +126,23 @@ impl Image {
         }
     }
 
-    /// Experimental: Cách đặt ảnh vào vùng nội dung.
+    /// Experimental: How the image is placed in the content area.
     #[must_use]
     pub fn fit(mut self, fit: ImageFit) -> Self {
         self.fit = fit;
         self
     }
 
-    /// Experimental: Cách lấy mẫu khi ảnh bị phóng hay thu. Mặc định `Linear`; `Nearest` giữ cạnh pixel (pixel art).
+    /// Experimental: Sampling when the image is scaled up or down. Default `Linear`; `Nearest` keeps pixel edges (pixel
+    /// art).
     #[must_use]
     pub fn sampling(mut self, sampling: ImageSampling) -> Self {
         self.sampling = sampling;
         self
     }
 
-    /// Experimental: Độ đục của ảnh, kẹp vào `[0, 1]` khi vẽ (NaN thành 0). Không áp cho nền `surface`.
+    /// Experimental: Image opacity, clamped to `[0, 1]` when painted (NaN becomes 0). Not applied to the `surface`
+    /// background.
     #[must_use]
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity;
@@ -147,7 +151,7 @@ impl Image {
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Phần tử ảnh (lá), mặc định `Hug × Hug`. Xem [`Image`].
+    /// Experimental: Image element (leaf), default `Hug × Hug`. See [`Image`].
     pub fn image(image: Image) -> Self {
         Self::new(ElementKind::Image(image))
     }

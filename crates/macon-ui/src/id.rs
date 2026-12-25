@@ -1,22 +1,22 @@
-//! Định danh widget ổn định (experimental).
+//! Stable widget identity (experimental).
 //!
-//! `WidgetId` là đường dẫn từ gốc cây đến widget: mỗi đoạn (`Segment`) là khóa tường minh do người
-//! dùng đặt (`Key`) hoặc vị trí trong số các anh em KHÔNG có khóa. Quy tắc reconcile dựa trên đó nằm ở
+//! `WidgetId` is the path from the tree root to a widget: each segment (`Segment`) is an explicit key set by the user
+//! (`Key`) or a position among the siblings WITHOUT a key. The reconcile rules based on it are in
 //! [`crate::runtime`].
 
 use std::fmt;
 
-/// Experimental: Khóa tường minh do người dùng đặt cho một widget, duy nhất trong cùng cha.
+/// Experimental: An explicit key the user gives a widget, unique within the same parent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Key(String);
 
 impl Key {
-    /// Experimental: Tạo khóa từ chuỗi bất kỳ (kể cả rỗng).
+    /// Experimental: Creates a key from any string (including empty).
     pub fn new(key: impl Into<String>) -> Self {
         Self(key.into())
     }
 
-    /// Experimental: Nội dung khóa.
+    /// Experimental: The key's content.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -34,46 +34,46 @@ impl From<String> for Key {
     }
 }
 
-/// Experimental: Một đoạn của đường dẫn `WidgetId`.
+/// Experimental: A segment of a `WidgetId` path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Segment {
-    /// Widget có khóa: định danh theo khóa, không phụ thuộc vị trí.
+    /// A widget with a key: identified by key, independent of position.
     Keyed(Key),
-    /// Widget không khóa: chỉ số tính trong các anh em không khóa (anh em có khóa không được đếm,
-    /// nên đổi chỗ các widget có khóa không làm đổi id của widget không khóa).
+    /// A widget without a key: index counted among keyless siblings (keyed siblings are not counted,
+    /// so reordering keyed widgets does not change keyless widgets' ids).
     Positional(usize),
 }
 
-/// Experimental: Định danh ổn định của widget: đường dẫn cây (cha → con) gồm các `Segment`.
+/// Experimental: A widget's stable identity: a tree path (parent → child) of `Segment`s.
 ///
-/// Hai `WidgetId` bằng nhau khi và chỉ khi cùng đường dẫn. Đoạn có khóa và đoạn theo vị trí không bao
-/// giờ trùng nhau (khóa `"0"` khác vị trí `0`).
+/// Two `WidgetId`s are equal if and only if they have the same path. A keyed segment and a positional segment never
+/// collide (key `"0"` differs from position `0`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct WidgetId {
     path: Vec<Segment>,
 }
 
 impl WidgetId {
-    /// Experimental: Id của phần tử gốc (đường dẫn rỗng).
+    /// Experimental: The root element's id (empty path).
     pub fn root() -> Self {
         Self::default()
     }
 
-    /// Experimental: Id của con có khóa `key` dưới widget này.
+    /// Experimental: The id of the child with key `key` under this widget.
     #[must_use]
     pub fn keyed_child(&self, key: Key) -> Self {
         self.child(Segment::Keyed(key))
     }
 
-    /// Experimental: Id của con không khóa thứ `index` (tính trong các anh em không khóa).
+    /// Experimental: The id of the `index`-th keyless child (counted among keyless siblings).
     #[must_use]
     pub fn positional_child(&self, index: usize) -> Self {
         self.child(Segment::Positional(index))
     }
 
-    /// Experimental: Id của widget có đường dẫn toàn khóa: `from_keys(["main", "term"])` là `/@main/@term`.
-    /// Dùng để hỏi một widget theo đường dẫn khóa (focus, click trong test) mà không phải dựng từng bước
-    /// bằng [`WidgetId::keyed_child`]. Danh sách rỗng cho id của gốc.
+    /// Experimental: The id of the widget with an all-key path: `from_keys(["main", "term"])` is `/@main/@term`.
+    /// Used to query a widget by key path (focus, click in tests) without building step by step
+    /// with [`WidgetId::keyed_child`]. An empty list gives the root's id.
     pub fn from_keys<I, K>(keys: I) -> Self
     where
         I: IntoIterator<Item = K>,
@@ -90,22 +90,22 @@ impl WidgetId {
         Self { path }
     }
 
-    /// Experimental: Đường dẫn từ gốc.
+    /// Experimental: The path from the root.
     pub fn path(&self) -> &[Segment] {
         &self.path
     }
 
-    /// Experimental: Độ sâu (gốc = 0).
+    /// Experimental: The depth (root = 0).
     pub fn depth(&self) -> usize {
         self.path.len()
     }
 
-    /// Experimental: Có phải id của gốc không.
+    /// Experimental: Whether this is the root's id.
     pub fn is_root(&self) -> bool {
         self.path.is_empty()
     }
 
-    /// Experimental: Id của cha; `None` với gốc.
+    /// Experimental: The parent's id; `None` for the root.
     pub fn parent(&self) -> Option<Self> {
         let (_, rest) = self.path.split_last()?;
         Some(Self {
@@ -113,14 +113,14 @@ impl WidgetId {
         })
     }
 
-    /// Experimental: Có phải hậu duệ thật sự (không tính chính nó) của `ancestor` không.
+    /// Experimental: Whether this is a true descendant (not itself) of `ancestor`.
     pub fn is_descendant_of(&self, ancestor: &Self) -> bool {
         self.path.len() > ancestor.path.len() && self.path.starts_with(&ancestor.path)
     }
 }
 
 impl fmt::Display for WidgetId {
-    /// Dạng `/#2/@ok`: `#n` là vị trí, `@khóa` là khóa; gốc là `/`.
+    /// The form `/#2/@ok`: `#n` is a position, `@key` is a key; the root is `/`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.path.is_empty() {
             return f.write_str("/");

@@ -1,12 +1,10 @@
-//! Component library: Text, Button, Input, Checkbox, ScrollView...
-//! Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...).
-//! Typed style API, design tokens (màu, typography, spacing, radius).
-//! Theme Light/Dark.
-//! Bộ icon.
+//! Component library: Text, Button, Input, Checkbox, ScrollView... High-level layouts built on the engine's layout
+//! (Split, Dock, Responsive...). Typed style API, design tokens (color, typography, spacing, radius). Light/Dark theme.
+//! Icon set.
 //!
-//! Hiện có (experimental): cây mô tả bất biến [`Element`] kèm thuộc tính layout ở cấp phần tử. Thuật toán
-//! layout và vẽ nằm ở các module khác; xử lý sự kiện nằm ở `dispatch` (U6), cấu hình bằng thuộc tính tương tác
-//! ở cấp phần tử ([`InteractionProps`]).
+//! Currently available (experimental): the immutable description tree [`Element`] with element-level layout properties.
+//! The layout and paint algorithms live in other modules; event handling is in `dispatch` (U6), configured by
+//! element-level interaction properties ([`InteractionProps`]).
 
 use std::sync::Arc;
 
@@ -38,78 +36,78 @@ pub use crate::themes::roles::TextRole;
 
 pub(crate) mod kinds;
 
-/// Experimental: Vai trò màu nền của một phần tử.
+/// Experimental: The background color role of an element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum SurfaceRole {
-    /// Không vẽ nền (trong suốt).
+    /// No background is painted (transparent).
     #[default]
     None,
-    /// Màu `background`.
+    /// The `background` color.
     Background,
-    /// Màu `surface`.
+    /// The `surface` color.
     Surface,
-    /// Màu `surface_variant`.
+    /// The `surface_variant` color.
     SurfaceVariant,
-    /// Màu `primary`.
+    /// The `primary` color.
     Primary,
-    /// Màu `selection`.
+    /// The `selection` color.
     Selection,
 }
 
-/// Experimental: Vai trò viền của một phần tử.
+/// Experimental: The border role of an element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum BorderRole {
-    /// Không viền.
+    /// No border.
     #[default]
     None,
-    /// Viền trang trí (`border`, dưới 3:1, không được là tín hiệu duy nhất).
+    /// Decorative border (`border`, below 3:1, must not be the only signal).
     Decorative,
-    /// Viền có nghĩa (`outline`, ≥ 3:1).
+    /// Meaningful border (`outline`, ≥ 3:1).
     Outline,
 }
 
-/// Experimental: Sắc thái của nút.
+/// Experimental: The tone of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Tone {
-    /// Nút phụ (nền `surface_variant`, chữ `on_surface`).
+    /// Secondary button (`surface_variant` background, `on_surface` text).
     #[default]
     Secondary,
-    /// Nút chính (nền `primary`, chữ `on_primary`).
+    /// Primary button (`primary` background, `on_primary` text).
     Primary,
-    /// Nút nguy hiểm (nền `error`, chữ `on_error`).
+    /// Danger button (`error` background, `on_error` text).
     Danger,
-    /// Nút không nền, không viền (chữ `primary`).
+    /// Button with no background and no border (`primary` text).
     Ghost,
 }
 
-/// Experimental: Thuộc tính kiểu dáng ở cấp phần tử (đặt bằng builder). Giá trị mặc định của kiểu dáng
-/// tuỳ loại: `Element::panel` đặt sẵn `surface = Surface`; nút phụ (`Tone::Secondary`) tự có viền `Outline`
-/// khi `border` là `None`.
+/// Experimental: Element-level style properties (set with builders). The default style depends on the kind:
+/// `Element::panel` presets `surface = Surface`; a secondary button (`Tone::Secondary`) gets an `Outline` border by
+/// itself when `border` is `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub struct StyleProps {
-    /// Vai trò chữ (kiểu chữ).
+    /// Text role (type style).
     pub text: TextRole,
-    /// Độ đậm của chữ; `None` là theo kiểu của vai trò trong theme.
+    /// Text weight; `None` follows the style of the role in the theme.
     pub font_weight: Option<FontWeight>,
-    /// Kiểu nghiêng của chữ; `None` là theo kiểu của vai trò trong theme.
+    /// Text slant; `None` follows the style of the role in the theme.
     pub font_style: Option<FontStyle>,
-    /// Màu chữ tường minh; `None` là tự chọn màu "trên" nền gần nhất có vẽ.
+    /// Explicit text color; `None` picks the "on" color of the nearest painted background.
     pub color: Option<ColorRole>,
-    /// Màu nền (với nút, nền do [`Tone`] quyết nên trường này bị bỏ qua).
+    /// Background color (for buttons the background is decided by [`Tone`], so this field is ignored).
     pub surface: SurfaceRole,
-    /// Viền.
+    /// Border.
     pub border: BorderRole,
-    /// Bán kính bo góc (dp); `None` là theo theme (Panel: `radius.medium`, Button: `radius.small`, khác: 0).
+    /// Corner radius (dp); `None` follows the theme (Panel: `radius.medium`, Button: `radius.small`, others: 0).
     pub radius: Option<f32>,
-    /// Sắc thái (chỉ nút dùng).
+    /// Tone (used by buttons only).
     pub tone: Tone,
-    /// Cho phép chữ của nhãn xuống dòng theo bề rộng.
+    /// Lets the label text wrap according to the width.
     pub wrap: bool,
-    /// Vô hiệu: vẽ mờ đi và không có lớp trạng thái hover/pressed.
+    /// Disabled: painted dimmed and with no hover/pressed state layer.
     pub disabled: bool,
 }
 
@@ -129,120 +127,124 @@ impl StyleProps {
     }
 }
 
-/// Experimental: Loại widget cùng dữ liệu mô tả của nó.
+/// Experimental: The widget kind together with its description data.
 ///
-/// Chọn `enum` đóng thay vì `trait Widget` vì: tập widget của Beta là hữu hạn và do crate này sở hữu;
-/// `Clone`/`PartialEq`/`Debug` của cây có sẵn qua `derive` (không cần `dyn`, `Any`, hay `box_clone`);
-/// các pha layout/paint/dispatch sau này là `match` có kiểm tra đầy đủ nên thiếu cài đặt là lỗi biên dịch.
-/// Nếu cần widget do người dùng định nghĩa, thêm một biến thể `Custom` sau. `#[non_exhaustive]` để
-/// thêm biến thể không phá API.
+/// A closed `enum` was chosen over a `trait Widget` because: the Beta widget set is finite and owned by this crate; the
+/// tree gets `Clone`/`PartialEq`/`Debug` from `derive` (no `dyn`, `Any`, or `box_clone` needed); the later
+/// layout/paint/dispatch phases are exhaustively checked `match`es, so a missing implementation is a compile error. If
+/// user-defined widgets are needed, add a `Custom` variant later. `#[non_exhaustive]` so that adding variants does not
+/// break the API.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ElementKind<Msg> {
-    /// Nhãn chữ.
+    /// Text label.
     Label {
-        /// Nội dung.
+        /// Content.
         text: String,
     },
-    /// Nút bấm.
+    /// Push button.
     Button {
-        /// Chữ trên nút.
+        /// Text on the button.
         label: String,
-        /// Thông điệp phát ra khi bấm (None: nút vô hiệu về mặt hành vi).
+        /// Message emitted when pressed (None: the button is behaviorally disabled).
         on_press: Option<Msg>,
     },
-    /// Khung nền có viền/bo góc chứa con.
+    /// Background frame with border/rounded corners that contains children.
     Panel,
-    /// Dàn con theo hàng ngang.
+    /// Lays out children in a horizontal row.
     Row,
-    /// Dàn con theo cột dọc.
+    /// Lays out children in a vertical column.
     Column,
-    /// Chồng các con lên nhau.
+    /// Stacks the children on top of each other.
     Stack,
-    /// Vùng cuộn dọc chứa con.
+    /// Vertical scroll area containing children.
     ScrollView,
-    /// Experimental: Vùng cuộn ngang chứa con (ui#96); dựng bằng [`Element::scroll_row`].
+    /// Experimental: Horizontal scroll area containing children (ui#96); built with [`Element::scroll_row`].
     ScrollRow,
-    /// Lớp phủ bẫy focus (hộp thoại, bảng lệnh); dựng bằng [`Element::modal`], có đúng một con là nội dung.
+    /// Focus-trapping overlay (dialog, command palette); built with [`Element::modal`], has exactly one child, the
+    /// content.
     Modal {
-        /// Thông điệp phát ra khi người dùng bấm lên scrim hoặc nhấn Esc (`None`: không có gì để phát, nhưng
-        /// lớp phủ vẫn chặn phần bên dưới).
+        /// Message emitted when the user clicks the scrim or presses Esc (`None`: there is nothing to emit, but the
+        /// overlay still blocks what is underneath).
         on_dismiss: Option<Msg>,
-        /// Vị trí của nội dung trong vùng của lớp phủ.
+        /// Position of the content within the overlay area.
         placement: Placement,
-        /// Vẽ nền mờ (`scrim`) phủ vùng của lớp phủ.
+        /// Paints a dimming background (`scrim`) over the overlay area.
         scrim: bool,
-        /// Khóa của widget nhận focus khi modal mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
+        /// Key of the widget that receives focus when the modal opens (`None`, or not found: the first focusable
+        /// widget).
         initial_focus: Option<Key>,
     },
-    /// Vùng app tự vẽ (xem [`crate::widgets::canvas`]).
+    /// Area the app paints itself (see [`crate::widgets::canvas`]).
     Canvas {
-        /// Mô tả canvas (painter, bộ nhận sự kiện...).
+        /// Canvas description (painter, event handler...).
         canvas: Canvas<Msg>,
     },
-    /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
+    /// Tab bar (U-TABS): a leaf element; the tabs are sub-areas computed by `widgets::tabs::TabStrip`.
     TabBar(TabBar<Msg>),
-    /// Ô nhập văn bản một dòng (U8b, xem [`crate::widgets::text_input`]): phần tử lá.
+    /// Single-line text input (U8b, see [`crate::widgets::text_input`]): a leaf element.
     TextInput(TextInput<Msg>),
-    /// Danh sách có nhóm (U-LIST): vùng chứa xếp các [`ElementKind::ListEntry`] theo cột; dựng bằng
-    /// [`Element::list`]. Focus được (một điểm dừng của Tab cho cả danh sách).
+    /// Grouped list (U-LIST): a container that stacks [`ElementKind::ListEntry`] in a column; built with
+    /// [`Element::list`]. Focusable (one Tab stop for the whole list).
     List,
-    /// Một hàng của danh sách (U-LIST): tiêu đề nhóm hoặc mục; phần tử lá cao `controls.list_row_height`, dựng bởi
+    /// One row of a list (U-LIST): a group header or an item; a leaf element `controls.list_row_height` tall, built by
     /// [`Element::list`].
     ListEntry(ListEntry<Msg>),
-    /// Ô soạn văn bản nhiều dòng (U-MULTILINE-EDITOR, xem [`crate::widgets::text_area`]): phần tử lá.
+    /// Multi-line text editor (U-MULTILINE-EDITOR, see [`crate::widgets::text_area`]): a leaf element.
     TextArea(TextArea<Msg>),
-    /// Danh sách ảo (U-VIRTUAL-LIST, xem [`crate::widgets::virtual_list`]): vùng chứa mà `UiApp` tự dựng các
-    /// [`ElementKind::ListEntry`] quanh vùng nhìn; dựng bằng [`Element::virtual_list`].
+    /// Virtual list (U-VIRTUAL-LIST, see [`crate::widgets::virtual_list`]): a container for which `UiApp` itself builds
+    /// the [`ElementKind::ListEntry`] around the viewport; built with [`Element::virtual_list`].
     VirtualList(VirtualList<Msg>),
-    /// Experimental: Các ô ngăn bằng vạch kéo được (U-SPLIT, xem [`crate::widgets::split`]): con lần lượt là ô, vạch, ô...;
-    /// dựng bằng [`Element::split_pane`].
+    /// Experimental: Panes separated by draggable dividers (U-SPLIT, see [`crate::widgets::split`]): the children are
+    /// pane, divider, pane...; built with [`Element::split_pane`].
     SplitPane(SplitSpec<Msg>),
-    /// Experimental: Một vạch của [`ElementKind::SplitPane`], dựng bởi [`Element::split_pane`]. Focus được bằng bàn phím; đặt
-    /// ngoài `split_pane` thì không làm gì.
+    /// Experimental: One divider of [`ElementKind::SplitPane`], built by [`Element::split_pane`]. Focusable with the
+    /// keyboard; placed outside `split_pane` it does nothing.
     Splitter(SplitAxis),
-    /// Experimental: Ảnh (U-IMAGE, xem [`crate::widgets::image`]): phần tử lá, không focus; dựng bằng [`Element::image`].
+    /// Experimental: Image (U-IMAGE, see [`crate::widgets::image`]): a leaf element, no focus; built with
+    /// [`Element::image`].
     Image(Image),
-    /// Experimental: Bảng (U-TABLE, xem [`crate::widgets::table`]): con đầu là tiêu đề (`split_pane`), con sau là vùng cuộn chứa
-    /// danh sách hàng; dựng bằng [`Element::table`].
+    /// Experimental: Table (U-TABLE, see [`crate::widgets::table`]): the first child is the header (`split_pane`), the
+    /// next is a scroll area containing the list of rows; built with [`Element::table`].
     Table,
-    /// Experimental: Ô đánh dấu có nhãn (U-CHECKBOX, xem [`crate::widgets::checkbox`]); dựng bằng [`Element::checkbox`].
+    /// Experimental: Labeled checkbox (U-CHECKBOX, see [`crate::widgets::checkbox`]); built with [`Element::checkbox`].
     Checkbox(Checkbox<Msg>),
-    /// Experimental: Công tắc bật/tắt có nhãn (U-FORMS, xem [`crate::widgets::switch`]); dựng bằng [`Element::switch`].
+    /// Experimental: Labeled on/off switch (U-FORMS, see [`crate::widgets::switch`]); built with [`Element::switch`].
     Switch(Switch<Msg>),
-    /// Experimental: Thanh tiến độ xác định (U-FORMS, xem [`crate::widgets::progress`]): phần tử lá, không nhận input; dựng bằng
-    /// [`Element::progress_bar`].
+    /// Experimental: Determinate progress bar (U-FORMS, see [`crate::widgets::progress`]): a leaf element, takes no
+    /// input; built with [`Element::progress_bar`].
     ProgressBar(ProgressBar),
-    /// Experimental: Nhóm chọn đúng một mục (U-FORMS, xem [`crate::widgets::radio`]): vùng chứa xếp các [`ElementKind::Radio`] theo
-    /// cột, một điểm dừng của Tab; dựng bằng [`Element::radio_group`].
+    /// Experimental: Exactly-one-choice group (U-FORMS, see [`crate::widgets::radio`]): a container that stacks
+    /// [`ElementKind::Radio`] in a column, one Tab stop; built with [`Element::radio_group`].
     RadioGroup(RadioSpec<Msg>),
-    /// Experimental: Một mục của [`ElementKind::RadioGroup`], dựng bởi [`Element::radio_group`]. Không focus được; đặt ngoài nhóm
-    /// thì không làm gì.
+    /// Experimental: One item of [`ElementKind::RadioGroup`], built by [`Element::radio_group`]. Not focusable; placed
+    /// outside a group it does nothing.
     Radio(Radio),
-    /// Experimental: Thanh trượt chọn một số (U-FORMS, xem [`crate::widgets::slider`]): phần tử lá, focus được; dựng bằng
-    /// [`Element::slider`].
+    /// Experimental: Slider that selects a number (U-FORMS, see [`crate::widgets::slider`]): a leaf element, focusable;
+    /// built with [`Element::slider`].
     Slider(Slider<Msg>),
-    /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
-    /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
+    /// Experimental: Composable panel frame (U-DOCK, see [`crate::widgets::dock`]): the children are the tab bar,
+    /// content and dividers of every pane, laid out flat in tree order; built with [`Element::dock`].
     Dock(DockParts<Msg>),
-    /// Experimental: Lớp phủ neo vào một widget hay một điểm (U-POPUP, xem [`crate::widgets::popup`]); dựng bằng
-    /// [`Element::popup`], có đúng một con là nội dung.
+    /// Experimental: Overlay anchored to a widget or a point (U-POPUP, see [`crate::widgets::popup`]); built with
+    /// [`Element::popup`], has exactly one child, the content.
     #[non_exhaustive]
     Popup {
-        /// Chỗ mà nội dung bám vào.
+        /// Where the content attaches.
         anchor: Anchor,
-        /// Thông điệp phát ra khi người dùng nhấp ngoài nội dung hoặc nhấn Esc (`None`: không có gì để phát, nhưng lớp phủ
-        /// vẫn chặn phần bên dưới).
+        /// Message emitted when the user clicks outside the content or presses Esc (`None`: there is nothing to emit,
+        /// but the overlay still blocks what is underneath).
         on_dismiss: Option<Msg>,
-        /// Khóa của widget nhận focus khi popup mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
+        /// Key of the widget that receives focus when the popup opens (`None`, or not found: the first focusable
+        /// widget).
         initial_focus: Option<Key>,
-        /// Nội dung không hẹp hơn neo.
+        /// The content is no narrower than the anchor.
         match_width: bool,
     },
 }
 
 impl<Msg> ElementKind<Msg> {
-    /// Experimental: Tên loại ổn định (dùng để biết state cũ có còn hợp lệ cho widget mới không).
+    /// Experimental: Stable kind name (used to tell whether old state is still valid for the new widget).
     pub fn tag(&self) -> &'static str {
         match self {
             Self::Label { .. } => "label",
@@ -277,34 +279,34 @@ impl<Msg> ElementKind<Msg> {
     }
 }
 
-/// Experimental: Các nhóm phím điều hướng mà một widget **giữ cho mình** khi đang focus, thay vì để UI dùng
-/// (ví dụ canvas terminal giữ Tab, Esc và mũi tên cho chương trình chạy trong nó).
+/// Experimental: The navigation key groups a widget **keeps for itself** while focused, instead of letting the UI use
+/// them (for example a terminal canvas keeps Tab, Esc and the arrows for the program running inside it).
 ///
-/// Phím không thuộc nhóm nào (chữ cái, số, Space, F1..F12...) luôn tới widget đang focus; ngoại lệ: ContextMenu và
-/// Shift+F10 khi nó hay tổ tiên có [`Element::on_context_menu`] (canvas có bộ nhận sự kiện vẫn nhận trước). Phím tắt cấp app
-/// ([`Ui::on_key`](crate::runtime::Ui::on_key)) và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) luôn chạy
-/// TRƯỚC, nên widget giữ mọi phím cũng không nhốt người dùng.
+/// Keys outside every group (letters, digits, Space, F1..F12...) always reach the focused widget; exception:
+/// ContextMenu and Shift+F10 when it or an ancestor has [`Element::on_context_menu`] (a canvas with an event handler
+/// still receives them first). App-level shortcuts ([`Ui::on_key`](crate::runtime::Ui::on_key)) and the focus-escape
+/// chord (default `Ctrl+Shift+F6`) always run FIRST, so a widget that keeps every key still does not trap the user.
 ///
-/// Struct `#[non_exhaustive]`: dựng bằng [`KeyCapture::NONE`], [`KeyCapture::ALL`] hoặc các `with_*`.
+/// The struct is `#[non_exhaustive]`: build it with [`KeyCapture::NONE`], [`KeyCapture::ALL`] or the `with_*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct KeyCapture {
-    /// Tab (kể cả Shift+Tab).
+    /// Tab (including Shift+Tab).
     pub tab: bool,
     /// Escape.
     pub escape: bool,
-    /// Bốn phím mũi tên.
+    /// The four arrow keys.
     pub arrows: bool,
     /// Enter.
     pub enter: bool,
-    /// PageUp và PageDown.
+    /// PageUp and PageDown.
     pub page_keys: bool,
-    /// Home và End.
+    /// Home and End.
     pub home_end: bool,
 }
 
 impl KeyCapture {
-    /// Experimental: Không giữ phím nào (mặc định): UI dùng mọi phím điều hướng.
+    /// Experimental: Keeps no key (default): the UI uses every navigation key.
     pub const NONE: Self = Self {
         tab: false,
         escape: false,
@@ -314,7 +316,7 @@ impl KeyCapture {
         home_end: false,
     };
 
-    /// Experimental: Giữ mọi nhóm phím điều hướng.
+    /// Experimental: Keeps every navigation key group.
     pub const ALL: Self = Self {
         tab: true,
         escape: true,
@@ -324,50 +326,50 @@ impl KeyCapture {
         home_end: true,
     };
 
-    /// Experimental: Đặt nhóm Tab.
+    /// Experimental: Sets the Tab group.
     #[must_use]
     pub const fn with_tab(mut self, yes: bool) -> Self {
         self.tab = yes;
         self
     }
 
-    /// Experimental: Đặt nhóm Escape.
+    /// Experimental: Sets the Escape group.
     #[must_use]
     pub const fn with_escape(mut self, yes: bool) -> Self {
         self.escape = yes;
         self
     }
 
-    /// Experimental: Đặt nhóm mũi tên.
+    /// Experimental: Sets the arrow group.
     #[must_use]
     pub const fn with_arrows(mut self, yes: bool) -> Self {
         self.arrows = yes;
         self
     }
 
-    /// Experimental: Đặt nhóm Enter.
+    /// Experimental: Sets the Enter group.
     #[must_use]
     pub const fn with_enter(mut self, yes: bool) -> Self {
         self.enter = yes;
         self
     }
 
-    /// Experimental: Đặt nhóm PageUp/PageDown.
+    /// Experimental: Sets the PageUp/PageDown group.
     #[must_use]
     pub const fn with_page_keys(mut self, yes: bool) -> Self {
         self.page_keys = yes;
         self
     }
 
-    /// Experimental: Đặt nhóm Home/End.
+    /// Experimental: Sets the Home/End group.
     #[must_use]
     pub const fn with_home_end(mut self, yes: bool) -> Self {
         self.home_end = yes;
         self
     }
 
-    /// Experimental: `key` có thuộc nhóm đang được giữ không (bỏ qua phím bổ trợ: `Shift+Tab` tính là Tab).
-    /// Phím không thuộc nhóm điều hướng nào luôn trả `false` (chúng không cần giữ, vì luôn tới widget).
+    /// Experimental: Whether `key` belongs to a kept group (modifiers are ignored: `Shift+Tab` counts as Tab). Keys
+    /// outside every navigation group always return `false` (they need no keeping, as they always reach the widget).
     pub fn holds(&self, key: &InputKey) -> bool {
         let InputKey::Named(named) = key else {
             return false;
@@ -406,23 +408,23 @@ impl KeyCapture {
     }
 }
 
-/// Experimental: Thuộc tính tương tác ở cấp phần tử (đặt bằng [`Element::focusable`],
-/// [`Element::key_capture`], [`Element::cursor_icon`]); `dispatch` đọc khi hit-test và định tuyến phím.
+/// Experimental: Element-level interaction properties (set with [`Element::focusable`], [`Element::key_capture`],
+/// [`Element::cursor_icon`]); `dispatch` reads them when hit-testing and routing keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct InteractionProps {
-    /// `Some` là ý của người dùng; `None` dùng mặc định của loại widget (nút: có thể focus; còn lại: không).
+    /// `Some` is the user's intent; `None` uses the default of the widget kind (button: focusable; others: not).
     pub focusable: Option<bool>,
-    /// Các nhóm phím widget giữ khi đang focus.
+    /// The key groups the widget keeps while focused.
     pub key_capture: KeyCapture,
-    /// Hình con trỏ khi rê chuột lên; `None` dùng mặc định của loại widget (nút: bàn tay; còn lại: mũi tên).
+    /// Cursor shape on hover; `None` uses the default of the widget kind (button: hand; others: arrow).
     pub cursor: Option<CursorIcon>,
 }
 
-/// Experimental: Nút của cây mô tả giao diện: bất biến về mặt khái niệm (dựng lại mỗi lần `view`),
-/// generic theo thông điệp `Msg` mà widget có thể phát ra.
+/// Experimental: A node of the interface description tree: conceptually immutable (rebuilt on every `view`), generic
+/// over the message `Msg` that widgets can emit.
 ///
-/// Con của mọi loại đều được phép ở tầng này; nghĩa của con đối với `Label`/`Button` do layout (U3) quyết.
+/// Children are allowed on every kind at this layer; what children mean for `Label`/`Button` is decided by layout (U3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Element<Msg> {
     key: Option<Key>,
@@ -441,7 +443,7 @@ pub struct Element<Msg> {
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Tạo phần tử không khóa, không con.
+    /// Experimental: Creates an element with no key and no children.
     pub fn new(kind: ElementKind<Msg>) -> Self {
         Self {
             key: None,
@@ -464,12 +466,12 @@ impl<Msg> Element<Msg> {
         }
     }
 
-    /// Experimental: Nhãn chữ.
+    /// Experimental: Text label.
     pub fn label(text: impl Into<String>) -> Self {
         Self::new(ElementKind::Label { text: text.into() })
     }
 
-    /// Experimental: Nút bấm phát `on_press` khi được bấm.
+    /// Experimental: Push button that emits `on_press` when pressed.
     pub fn button(label: impl Into<String>, on_press: Msg) -> Self {
         Self::new(ElementKind::Button {
             label: label.into(),
@@ -477,55 +479,58 @@ impl<Msg> Element<Msg> {
         })
     }
 
-    /// Experimental: Khung chứa `children`.
+    /// Experimental: Frame containing `children`.
     ///
-    /// Kiểu dáng mặc định: nền `surface` (đặt `.surface(SurfaceRole::None)` để trong suốt).
+    /// Default style: `surface` background (set `.surface(SurfaceRole::None)` to make it transparent).
     pub fn panel(children: Vec<Self>) -> Self {
         let mut panel = Self::container(ElementKind::Panel, children);
         panel.style.surface = SurfaceRole::Surface;
         panel
     }
 
-    /// Experimental: Hàng ngang.
+    /// Experimental: Horizontal row.
     pub fn row(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Row, children)
     }
 
-    /// Experimental: Cột dọc.
+    /// Experimental: Vertical column.
     pub fn column(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Column, children)
     }
 
-    /// Experimental: Chồng lớp.
+    /// Experimental: Layer stack.
     pub fn stack(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Stack, children)
     }
 
-    /// Experimental: Vùng cuộn dọc (U7). Cắt con theo rect của nó và dời chúng theo độ lệch cuộn của widget (state
-    /// của runtime, [`UiRuntime::scroll_offset`](crate::runtime::UiRuntime::scroll_offset)), kẹp vào
-    /// `[0, nội dung - vùng nhìn]`; có con trượt của thanh cuộn 6 dp khi nội dung dài hơn vùng nhìn **và** con trượt còn ít
-    /// nhất một pixel vật lý hành trình trong dải (dải cao chỉ cỡ `controls.min_target` thì không có: chỉ con lăn và phím
-    /// cuộn, xem [`ScrollInfo::thumb`](crate::layouts::ScrollInfo::thumb)). **Phải có chiều cao bị ràng
-    /// buộc** (`.height(Length::Fixed(..))`, `Fill` trong cha có chiều cao, hoặc `.max_size(..)`): `Hug` thì nó cao
-    /// bằng nội dung và không có gì để cuộn.
+    /// Experimental: Vertical scroll area (U7). Clips children to its rect and shifts them by the widget's scroll
+    /// offset (runtime state, [`UiRuntime::scroll_offset`](crate::runtime::UiRuntime::scroll_offset)), clamped to
+    /// `[0, content - viewport]`; it has a 6 dp scrollbar thumb when the content is longer than the viewport **and**
+    /// the thumb still has at least one physical pixel of travel in the track (a track only about `controls.min_target`
+    /// tall has none: only the wheel and keys scroll, see [`ScrollInfo::thumb`](crate::layouts::ScrollInfo::thumb)).
+    /// **The height must be constrained** (`.height(Length::Fixed(..))`, `Fill` in a parent that has a height, or
+    /// `.max_size(..)`): with `Hug` it is as tall as its content and there is nothing to scroll.
     ///
-    /// Cuộn bằng con lăn/touchpad (đến `ScrollView` trong cùng dưới con trỏ còn cuộn được), kéo thanh cuộn, và khi nó
-    /// đang focus bằng PageUp/PageDown/Home/End/mũi tên. Tab tới được mọi widget trong nó, kể cả
-    /// widget đang ngoài vùng nhìn, và cuộn widget đó vào. `ScrollView` **không focus được mặc định**: đặt
-    /// [`Element::focusable`]`(true)` khi nội dung không có widget focus được (chỉ có chữ) để cuộn được bằng bàn phím. `UiCx::scroll_into_view` cuộn tới một widget theo yêu cầu của app.
+    /// Scrolls with the wheel/touchpad (goes to the innermost `ScrollView` under the pointer that can still scroll), by
+    /// dragging the scrollbar, and, while focused, with PageUp/PageDown/Home/End/arrows. Tab reaches every widget
+    /// inside it, including widgets outside the viewport, and scrolls that widget into view. A `ScrollView` **is not
+    /// focusable by default**: set [`Element::focusable`]`(true)` when the content has no focusable widget (text only)
+    /// so it can be scrolled with the keyboard. `UiCx::scroll_into_view` scrolls to a widget at the app's request.
     pub fn scroll_view(children: Vec<Self>) -> Self {
         Self::container(ElementKind::ScrollView, children)
     }
 
-    /// Experimental: Vùng cuộn ngang (ui#96): xếp con như [`Element::row`], cắt chúng theo rect của nó và dời chúng sang trái theo
-    /// độ lệch cuộn. Mọi điều nói ở [`Element::scroll_view`] đúng cho nó theo trục ngang: thanh cuộn nằm sát mép dưới, **bề rộng**
-    /// phải bị ràng buộc, và nó không focus được mặc định. Con `Fill` đầy vùng nhìn nhưng không hẹp hơn bề rộng tự nhiên của nó,
-    /// nên một [`Element::table`] đặt trong đây cuộn ngang thay vì co cột khi thiếu chỗ.
+    /// Experimental: Horizontal scroll area (ui#96): arranges children like [`Element::row`], clips them to its rect
+    /// and shifts them left by the scroll offset. Everything said at [`Element::scroll_view`] holds for it along the
+    /// horizontal axis: the scrollbar sits against the bottom edge, the **width** must be constrained, and it is not
+    /// focusable by default. A `Fill` child fills the viewport but is no narrower than its natural width, so an
+    /// [`Element::table`] placed in here scrolls horizontally instead of shrinking columns when space is short.
     ///
-    /// Cuộn bằng con lăn ngang, touchpad, hay Shift cùng con lăn dọc; khi focus thì ←/→, PageUp/PageDown, Home/End.
+    /// Scrolls with a horizontal wheel, touchpad, or Shift plus a vertical wheel; while focused, ←/→, PageUp/PageDown,
+    /// Home/End.
     ///
-    /// **Hai trục:** đặt một `scroll_view` có bề rộng riêng làm con. Một sự kiện touchpad chéo cuộn cả hai, và thanh cuộn dọc của
-    /// `scroll_view` luôn đứng trong vùng nhìn của `scroll_row`.
+    /// **Two axes:** put a `scroll_view` with its own width inside as a child. A diagonal touchpad event scrolls both,
+    /// and the vertical scrollbar of the `scroll_view` always stays within the viewport of the `scroll_row`.
     ///
     /// ```
     /// use macon_ui::components::Element;
@@ -541,36 +546,36 @@ impl<Msg> Element<Msg> {
         Self::container(ElementKind::ScrollRow, children)
     }
 
-    /// Experimental: Đặt khóa tường minh (xem quy tắc ở `crate::runtime`).
+    /// Experimental: Sets an explicit key (see the rules at `crate::runtime`).
     #[must_use]
     pub fn with_key(mut self, key: impl Into<Key>) -> Self {
         self.key = Some(key.into());
         self
     }
 
-    /// Experimental: Thêm một con vào cuối.
+    /// Experimental: Appends a child at the end.
     #[must_use]
     pub fn with_child(mut self, child: Self) -> Self {
         self.children.push(child);
         self
     }
 
-    /// Experimental: Khóa tường minh, nếu có.
+    /// Experimental: The explicit key, if any.
     pub fn key(&self) -> Option<&Key> {
         self.key.as_ref()
     }
 
-    /// Experimental: Loại và dữ liệu của phần tử.
+    /// Experimental: The kind and data of the element.
     pub fn kind(&self) -> &ElementKind<Msg> {
         &self.kind
     }
 
-    /// Experimental: Tên loại ổn định, xem [`ElementKind::tag`].
+    /// Experimental: Stable kind name, see [`ElementKind::tag`].
     pub fn tag(&self) -> &'static str {
         self.kind.tag()
     }
 
-    /// Experimental: Các con theo thứ tự.
+    /// Experimental: The children in order.
     pub fn children(&self) -> &[Self] {
         &self.children
     }
@@ -580,24 +585,24 @@ impl<Msg> Element<Msg> {
         &mut self.children
     }
 
-    /// Experimental: Đặt chiều rộng.
+    /// Experimental: Sets the width.
     #[must_use]
     pub fn width(mut self, w: Length) -> Self {
         self.layout.width = w;
         self
     }
 
-    /// Experimental: Đặt chiều cao.
+    /// Experimental: Sets the height.
     #[must_use]
     pub fn height(mut self, h: Length) -> Self {
         self.layout.height = h;
         self
     }
 
-    /// Experimental: Đặt `Length::Fill(1.0)` cho cả rộng và cao.
+    /// Experimental: Sets `Length::Fill(1.0)` for both width and height.
     ///
-    /// Trên trục chính của cha, phần tử chia chỗ còn lại cùng các anh em `Fill` khác theo trọng số 1; trên
-    /// trục phụ, phần tử đầy vùng nội dung của cha (xem [`layout`](crate::layouts::layout)).
+    /// On the parent's main axis the element shares the remaining space with other `Fill` siblings with weight 1; on
+    /// the cross axis the element fills the parent's content area (see [`layout`](crate::layouts::layout)).
     #[must_use]
     pub fn fill(mut self) -> Self {
         self.layout.width = Length::Fill(1.0);
@@ -605,8 +610,8 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Đặt khoảng đệm. Gọi hàm này (kể cả với `Insets::ZERO`) thay padding mặc định của
-    /// loại widget (`Panel`, `Button`).
+    /// Experimental: Sets the padding. Calling this (even with `Insets::ZERO`) replaces the default padding of the
+    /// widget kind (`Panel`, `Button`).
     #[must_use]
     pub fn padding(mut self, p: Insets) -> Self {
         self.layout.padding = p;
@@ -614,35 +619,35 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Đặt khoảng cách giữa các con (dp).
+    /// Experimental: Sets the spacing between children (dp).
     #[must_use]
     pub fn gap(mut self, g: f32) -> Self {
         self.layout.gap = g;
         self
     }
 
-    /// Experimental: Căn con theo trục phụ.
+    /// Experimental: Aligns children on the cross axis.
     #[must_use]
     pub fn align(mut self, a: Align) -> Self {
         self.layout.align = a;
         self
     }
 
-    /// Experimental: Phân bố con theo trục chính.
+    /// Experimental: Distributes children along the main axis.
     #[must_use]
     pub fn justify(mut self, j: Justify) -> Self {
         self.layout.justify = j;
         self
     }
 
-    /// Experimental: Đặt kích thước tối thiểu (dp).
+    /// Experimental: Sets the minimum size (dp).
     #[must_use]
     pub fn min_size(mut self, s: Size) -> Self {
         self.layout.min = s;
         self
     }
 
-    /// Experimental: Đặt kích thước tối đa (dp).
+    /// Experimental: Sets the maximum size (dp).
     #[must_use]
     pub fn max_size(mut self, s: Size) -> Self {
         self.layout.max = s;
@@ -655,59 +660,65 @@ impl<Msg> Element<Msg> {
         self.padding_set
     }
 
-    /// Experimental: Thuộc tính layout đã đặt bằng builder. `padding` ở đây là giá trị đã đặt, **không** gồm
-    /// padding mặc định của loại widget (`Panel`, `Button`); vùng nội dung hiệu lực là `LayoutNode::content`.
+    /// Experimental: The layout properties set by builders. `padding` here is the value that was set, **not** including
+    /// the default padding of the widget kind (`Panel`, `Button`); the effective content area is `LayoutNode::content`.
     pub fn layout_props(&self) -> &LayoutProps {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab, ô nhập văn bản và canvas có
-    /// bộ nhận sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị
-    /// đặt ở đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
-    /// giá trị này. Nút `modal` ([`Element::modal`]) và `popup` ([`Element::popup`]) cũng không bao giờ nhận focus, kể cả
-    /// `.focusable(true)`: chúng là phạm vi focus chứ không phải một điểm dừng; focus đi vào widget trong nội dung (xem
-    /// [`Modal`](crate::widgets::modal::Modal)).
+    /// Experimental: Allows (or forbids) the widget to take keyboard focus. By default only buttons, tab bars, text
+    /// inputs and canvases with an event handler (see [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable))
+    /// can take focus; the value set here wins over the canvas default. A disabled widget (a button with no message)
+    /// never receives focus, whatever this value is. `modal` ([`Element::modal`]) and `popup` ([`Element::popup`])
+    /// nodes never receive focus either, not even with `.focusable(true)`: they are focus scopes rather than a stop;
+    /// focus goes to a widget inside the content (see [`Modal`](crate::widgets::modal::Modal)).
     ///
-    /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
-    /// id là vị trí trong cha, nên chèn một anh em không khóa phía trước làm id trượt và focus âm thầm sang
-    /// widget khác cùng loại.
+    /// Focus follows the [`WidgetId`](crate::id::WidgetId): focusable widgets should have `with_key`. Without a key the
+    /// id is the position in the parent, so inserting an unkeyed sibling before it makes the id slide and focus
+    /// silently moves to another widget of the same kind.
     #[must_use]
     pub fn focusable(mut self, yes: bool) -> Self {
         self.interaction.focusable = Some(yes);
         self
     }
 
-    /// Experimental: Các nhóm phím widget giữ cho mình khi đang focus (xem [`KeyCapture`]).
+    /// Experimental: The key groups the widget keeps for itself while focused (see [`KeyCapture`]).
     #[must_use]
     pub fn key_capture(mut self, k: KeyCapture) -> Self {
         self.interaction.key_capture = k;
         self
     }
 
-    /// Experimental: Hình con trỏ khi rê chuột lên widget. Đặt trên widget bấm được, không đặt trên con của
-    /// nó (con có `cursor_icon` riêng thì chính nó là đích của con trỏ).
+    /// Experimental: Cursor shape on hover over the widget. Set it on the clickable widget, not on its children (a
+    /// child with its own `cursor_icon` is itself the pointer target).
     #[must_use]
     pub fn cursor_icon(mut self, c: CursorIcon) -> Self {
         self.interaction.cursor = Some(c);
         self
     }
 
-    /// Experimental: Thông điệp khi người dùng xin menu ngữ cảnh trên phần tử: nhấn nút phụ, hoặc phím ContextMenu hay
-    /// Shift+F10 khi phần tử (hay hậu duệ của nó) đang focus. `f` nhận một điểm của cửa sổ (dp), đưa thẳng vào
-    /// [`Anchor::Point`] của một [`Menu`](crate::widgets::menu::Menu); app mở menu trong `update`.
+    /// Experimental: Message for when the user asks for a context menu on the element: a secondary-button press, or the
+    /// ContextMenu key or Shift+F10 while the element (or a descendant of it) is focused. `f` receives a point of the
+    /// window (dp) to feed straight into [`Anchor::Point`] of a [`Menu`](crate::widgets::menu::Menu); the app opens the
+    /// menu in `update`.
     ///
-    /// Dùng được trên mọi loại phần tử, kể cả nhãn và panel, và không làm phần tử focus được hay thành đích của con trỏ. Hàng
-    /// của danh sách và bảng có hàm cùng tên ở [`ListItem`](crate::widgets::list::ListItem::on_context_menu) và
+    /// Usable on every element kind, including labels and panels, and does not make the element focusable or a pointer
+    /// target. List and table rows have a function of the same name at
+    /// [`ListItem`](crate::widgets::list::ListItem::on_context_menu) and
     /// [`TableRow`](crate::widgets::table::TableRow::on_context_menu).
     ///
-    /// **Lan:** đi từ phần tử trên cùng dưới con trỏ (hay phần tử đang focus; với danh sách là hàng hoạt động) lên các tổ tiên;
-    /// phần tử **trong cùng** có đăng ký và không vô hiệu nhận, các tổ tiên khác không nhận. Không ra ngoài modal hay popup
-    /// trên cùng. Không ai đăng ký thì sự kiện đi như trước (`Ui::on_platform_event`).
+    /// **Propagation:** goes from the topmost element under the pointer (or the focused element; for a list the active
+    /// row) up through the ancestors; the **innermost** element that has registered and is not disabled receives it,
+    /// the other ancestors do not. It does not leave the topmost modal or popup. If nobody registered, the event goes
+    /// as before (`Ui::on_platform_event`).
     ///
-    /// - Thông điệp phát ngay lúc **nhấn**; lần nhả tương ứng không tới app. Focus và mục chọn không đổi.
-    /// - Đang giữ nút chính (kéo) thì nhấn nút phụ không mở menu.
-    /// - Phím: điểm là góc dưới trái phần thấy được của phần tử đang focus (danh sách: của hàng hoạt động).
-    /// - [`Canvas`] có `on_event` tự nhận nút phụ và phím như trước: đăng ký trên nó và trên tổ tiên của nó không được gọi.
+    /// - The message is emitted right at the **press**; the matching release does not reach the app. Focus and the
+    ///   selected item do not change.
+    /// - While the primary button is held (dragging), pressing the secondary button does not open the menu.
+    /// - Keys: the point is the bottom-left corner of the visible part of the focused element (list: of the active
+    ///   row).
+    /// - A [`Canvas`] with `on_event` receives the secondary button and the keys itself as before: registrations on it
+    ///   and on its ancestors are not called.
     #[must_use]
     pub fn on_context_menu(mut self, f: impl Fn(Point) -> Msg + Send + Sync + 'static) -> Self {
         self.on_context_menu = Some(Callback::new(f));
@@ -736,8 +747,8 @@ impl<Msg> Element<Msg> {
         self.down_activates
     }
 
-    /// Experimental: Chú thích ngắn hiện cạnh phần tử khi con trỏ dừng trên nó, hoặc khi nó nhận focus bằng Tab. Chuỗi rỗng là
-    /// không có. Hành vi và giới hạn ở [`widgets::tooltip`](crate::widgets::tooltip).
+    /// Experimental: Short hint shown next to the element when the pointer rests on it, or when it receives focus via
+    /// Tab. An empty string means none. Behavior and limits are at [`widgets::tooltip`](crate::widgets::tooltip).
     #[must_use]
     pub fn tooltip(mut self, text: impl Into<String>) -> Self {
         let text: String = text.into();
@@ -750,7 +761,7 @@ impl<Msg> Element<Msg> {
         self.tooltip.as_ref()
     }
 
-    /// Experimental: Thuộc tính tương tác hiện có.
+    /// Experimental: The current interaction properties.
     pub fn interaction_props(&self) -> &InteractionProps {
         &self.interaction
     }
@@ -808,83 +819,86 @@ impl<Msg> Element<Msg> {
             })
     }
 
-    /// Experimental: Đặt vai trò chữ.
+    /// Experimental: Sets the text role.
     #[must_use]
     pub fn text_role(mut self, r: TextRole) -> Self {
         self.style.text = r;
         self
     }
 
-    /// Experimental: Đặt độ đậm của chữ, thay cho độ đậm của vai trò chữ ([`Element::text_role`]); thứ tự gọi hai hàm
-    /// không quan trọng. Đo và vẽ dùng cùng một kiểu chữ, nên cỡ phần tử theo đúng chữ đậm.
+    /// Experimental: Sets the text weight, replacing the weight of the text role ([`Element::text_role`]); the order of
+    /// the two calls does not matter. Measurement and painting use the same type style, so the element size follows the
+    /// bold text correctly.
     ///
-    /// Có tác dụng ở đúng những loại đọc [`Element::text_role`]: nhãn, nút, nhãn của ô đánh dấu và công tắc, chữ và chữ gợi ý của ô nhập
-    /// một dòng và nhiều dòng. Loại khác bỏ qua nó, và phần tử con **không** thừa hưởng: đặt trên `column`, `table`, `list`
-    /// hay `tab_bar` thì không đổi chữ nào.
+    /// Has an effect on exactly the kinds that read [`Element::text_role`]: labels, buttons, checkbox and switch
+    /// labels, the text and placeholder of single-line and multi-line inputs. Other kinds ignore it, and child elements
+    /// do **not** inherit it: set on a `column`, `table`, `list` or `tab_bar` it changes no text.
     ///
-    /// Họ font không có face đậm thì chữ vẽ như thường, không báo lỗi (xem [`FontWeight`]).
+    /// If the font family has no bold face the text is painted as usual, with no error (see [`FontWeight`]).
     #[must_use]
     pub fn font_weight(mut self, w: FontWeight) -> Self {
         self.style.font_weight = Some(w);
         self
     }
 
-    /// Experimental: Đặt kiểu nghiêng của chữ. Phạm vi tác dụng và cách kết hợp với vai trò chữ như
-    /// [`Element::font_weight`]. Họ font không có face nghiêng thì engine xiên face thẳng khi vẽ (xem [`FontStyle`]).
+    /// Experimental: Sets the text slant. Scope of effect and how it combines with the text role are as for
+    /// [`Element::font_weight`]. If the font family has no italic face the engine shears the upright face when painting
+    /// (see [`FontStyle`]).
     #[must_use]
     pub fn font_style(mut self, s: FontStyle) -> Self {
         self.style.font_style = Some(s);
         self
     }
 
-    /// Experimental: Đặt màu chữ tường minh (thay cho màu tự chọn theo nền).
+    /// Experimental: Sets an explicit text color (instead of the color picked from the background).
     #[must_use]
     pub fn color(mut self, c: ColorRole) -> Self {
         self.style.color = Some(c);
         self
     }
 
-    /// Experimental: Đặt màu nền.
+    /// Experimental: Sets the background color.
     #[must_use]
     pub fn surface(mut self, s: SurfaceRole) -> Self {
         self.style.surface = s;
         self
     }
 
-    /// Experimental: Đặt viền.
+    /// Experimental: Sets the border.
     #[must_use]
     pub fn border(mut self, b: BorderRole) -> Self {
         self.style.border = b;
         self
     }
 
-    /// Experimental: Đặt bán kính bo góc (dp).
+    /// Experimental: Sets the corner radius (dp).
     #[must_use]
     pub fn radius(mut self, r: f32) -> Self {
         self.style.radius = Some(r);
         self
     }
 
-    /// Experimental: Đặt sắc thái của nút.
+    /// Experimental: Sets the button tone.
     #[must_use]
     pub fn tone(mut self, t: Tone) -> Self {
         self.style.tone = t;
         self
     }
 
-    /// Experimental: Bật/tắt xuống dòng của chữ.
+    /// Experimental: Turns text wrapping on/off.
     #[must_use]
     pub fn wrap(mut self, yes: bool) -> Self {
         self.style.wrap = yes;
         self
     }
 
-    /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
-    /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
-    /// Trên một node `radio_group` ([`Element::radio_group`]) nó vô hiệu mọi mục theo cùng cách.
-    /// Trên một node `split_pane` ([`Element::split_pane`]) nó vô hiệu mọi vạch theo cùng cách, không vô hiệu nội dung các ô.
-    /// Trên một node `dock` ([`Element::dock`]) nó vô hiệu mọi thanh tab và vạch, không vô hiệu nội dung các bảng.
-    /// Trên một node `table` ([`Element::table`]) nó vô hiệu tiêu đề, các vạch và mọi hàng; thân vẫn cuộn được.
+    /// Experimental: Turns disabled on/off. On a `list` node (see [`Element::list`]) it sets disabled on all the
+    /// **existing** rows of the list (rows are separate widgets and do not inherit disabled from the parent); rows
+    /// added later with `with_child` are not set. On a `radio_group` node ([`Element::radio_group`]) it disables every
+    /// item the same way. On a `split_pane` node ([`Element::split_pane`]) it disables every divider the same way, not
+    /// the pane contents. On a `dock` node ([`Element::dock`]) it disables every tab bar and divider, not the panel
+    /// contents. On a `table` node ([`Element::table`]) it disables the header, dividers and all rows; the body still
+    /// scrolls.
     #[must_use]
     pub fn disabled(mut self, yes: bool) -> Self {
         self.style.disabled = yes;
@@ -918,7 +932,7 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Thuộc tính kiểu dáng hiện có.
+    /// Experimental: The current style properties.
     pub fn style_props(&self) -> &StyleProps {
         &self.style
     }

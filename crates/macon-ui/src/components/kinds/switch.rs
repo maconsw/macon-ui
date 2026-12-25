@@ -3,7 +3,7 @@
 
 use crate::themes::Theme;
 
-/// Experimental: Công tắc bật/tắt có nhãn; đưa vào [`Element::switch`](crate::components::Element::switch).
+/// Experimental: An on/off switch with a label; pass it to [`Element::switch`](crate::components::Element::switch).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Switch<Msg> {
     pub(crate) label: String,
@@ -12,8 +12,9 @@ pub struct Switch<Msg> {
 }
 
 impl<Msg> Switch<Msg> {
-    /// Experimental: Công tắc có nhãn `label`, đang bật khi `on`. `on_toggle` phát ở mỗi lần bật/tắt; nên là thông điệp "đảo"
-    /// chứ không mang giá trị mới, vì hai lần nhấp trước khi `view` chạy lại phát **cùng** một `on_toggle`.
+    /// Experimental: A switch labelled `label`, on when `on`. `on_toggle` is emitted on every toggle; it should be a
+    /// "flip" message rather than carry the new value, because two clicks before `view` runs again emit the **same**
+    /// `on_toggle`.
     #[must_use]
     pub fn new(label: impl Into<String>, on: bool, on_toggle: Msg) -> Self {
         Self {
@@ -23,13 +24,13 @@ impl<Msg> Switch<Msg> {
         }
     }
 
-    /// Experimental: Nhãn.
+    /// Experimental: Label.
     #[must_use]
     pub fn label(&self) -> &str {
         &self.label
     }
 
-    /// Experimental: Đang bật.
+    /// Experimental: Whether it is on.
     #[must_use]
     pub fn is_on(&self) -> bool {
         self.on
