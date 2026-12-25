@@ -10,7 +10,7 @@ Where it sits:
 
 ## Status
 
-Developer Preview (workspace version `0.0.1`). Public items are documented as experimental, and the API changes without notice. It is **not published to crates.io** (`publish = false`), and the crate name has not been checked for availability or trademark conflicts, so nothing here promises a published name.
+Beta (workspace version `0.1.0-beta.1`, on macon-engine `v0.1.0-beta.1`). What is new and the main limits are in [`RELEASE_NOTES.md`](RELEASE_NOTES.md). Public items are documented as experimental, and the API changes without notice. It is **not published to crates.io** (`publish = false`), and the crate name has not been checked for availability or trademark conflicts, so nothing here promises a published name.
 
 ## Requirements
 

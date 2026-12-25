@@ -1,8 +1,21 @@
 # Release notes
 
-macon-ui is a developer preview (`0.0.1`, not published); its API changes without notice. This file lists what an application can see. The full note of each piece of work is in [`changes/`](changes).
+macon-ui is in beta (`0.1.0-beta.1`, not published to crates.io); its API changes without notice. This file lists what an application can see. The full note of each piece of work is in [`changes/`](changes).
 
-## Unreleased
+## 0.1.0-beta.1 (not released yet)
+
+Built on macon-engine `v0.1.0-beta.1`, with Rust 1.96.0.
+
+### Known limits
+
+The limits of each widget are in the [README](README.md#known-limits); those of the engine are in its [release notes](https://github.com/maconsw/macon-engine/blob/v0.1.0-beta.1/docs/RELEASE_NOTES.md) (in Vietnamese). The main ones:
+
+- Most features were tested with simulated events only. Only the table and the dock have a recorded check by hand in a real window, on Windows 11 and an older commit. Real input methods (Telex, Unikey, Japanese IME) and the clipboard of an operating system were not tried with macon-ui.
+- No accessibility: screen readers cannot read an application.
+- The engine was tried in real windows on Windows with one NVIDIA GPU only, not with AMD or Intel. macOS and iOS have never been run; web and Android are experimental.
+- A window draws every frame in full, even when little changed.
+- After a lost GPU device, the application must create its textures again at `PlatformEvent::GpuRestored`. Tested with a simulated loss only.
+- One window per application, and no files dropped from the system. On a touch screen only the first finger acts, as the mouse, and a swipe does not scroll.
 
 ### Added
 
