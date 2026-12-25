@@ -123,9 +123,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `RowHost` (`widgets`, `src/widgets/list.rs:658`, `pub(crate)`)
   - `fn`: `caret_stops` L660, `text_width` L662
   - Cài đặt: `HostRows` (`src/app.rs:613`)
-- `RowMeasure` (`widgets`, `src/widgets/list.rs:1061`, `pub(crate)`)
-  - `fn`: `with_stops` L1063, `run_width` L1072, `head_width` L1076
-  - Cài đặt: `Measuring` (`src/widgets/list.rs:1086`), `Reading` (`src/widgets/list.rs:1110`)
+- `RowMeasure` (`widgets`, `src/widgets/list.rs:1058`, `pub(crate)`)
+  - `fn`: `with_stops` L1060, `run_width` L1069, `head_width` L1073
+  - Cài đặt: `Measuring` (`src/widgets/list.rs:1083`), `Reading` (`src/widgets/list.rs:1107`)
 - `RowSource` (`widgets`, `src/widgets/list.rs:383`, `pub(crate)`)
   - `fn`: `len` L385, `key` L387, `facts` L389, `position` L391, `first_selected` L393
   - Cài đặt: `Vec` (`src/widgets/list.rs:397`), `VirtualRows` (`src/widgets/virtual_list.rs:402`)
@@ -1295,8 +1295,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:316`): `from`
   - `RowSource<Msg> for Vec` (`src/widgets/list.rs:397`): `len`, `key`, `facts`, `position`, `first_selected`
   - `Hasher for TextHasher` (`src/widgets/list.rs:728`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:1086`): `with_stops`, `run_width`, `head_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1110`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:1083`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1107`): `with_stops`, `run_width`, `head_width`
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:372`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:549`): `caret_positions`
   - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1315`): `fmt`
@@ -1471,8 +1471,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:316`): `from`
   - `RowSource<Msg> for Vec` (`src/widgets/list.rs:397`): `len`, `key`, `facts`, `position`, `first_selected`
   - `Hasher for TextHasher` (`src/widgets/list.rs:728`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:1086`): `with_stops`, `run_width`, `head_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1110`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:1083`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1107`): `with_stops`, `run_width`, `head_width`
 - Test đơn vị trong module (`#[test]`): 49
 - Test tích hợp (`tests/`):
   - `list.rs` (theo tên; 53 test)
