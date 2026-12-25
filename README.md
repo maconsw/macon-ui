@@ -10,7 +10,7 @@ Where it sits:
 
 ## Status
 
-Developer Preview (workspace version `0.0.1`). Public items are documented as experimental, and the API changes without notice. It is **not published to crates.io** (`publish = false`), and the crate name has not been checked for availability or trademark conflicts, so nothing here promises a published name.
+Beta (workspace version `0.1.0-beta.1`, on macon-engine `v0.1.0-beta.1`). What is new and the main limits are in [`RELEASE_NOTES.md`](RELEASE_NOTES.md). Public items are documented as experimental, and the API changes without notice. It is **not published to crates.io** (`publish = false`), and the crate name has not been checked for availability or trademark conflicts, so nothing here promises a published name.
 
 ## Requirements
 
@@ -191,7 +191,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples):
 - [`docs/CODEMAP.md`](docs/CODEMAP.md): generated map of modules, public items, widgets, traits, tests and examples, with a machine-readable copy in [`docs/CODEMAP.json`](docs/CODEMAP.json). The text is in Vietnamese.
 - [`docs/research/`](docs/research): performance measurements of the UI (baseline and invalidation cost). The text is in Vietnamese.
 - [`changes/`](changes): one change note per piece of work (API changes, what was checked and what was not). The text is in Vietnamese.
-- API reference: `cargo doc -p macon-ui --no-deps --open`. The doc comments are in Vietnamese.
+- API reference: `cargo doc -p macon-ui --no-deps --open`. The doc comments of public items are in English.
 
 ## Layout of the repository
 

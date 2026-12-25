@@ -1,8 +1,21 @@
 # Release notes
 
-macon-ui is a developer preview (`0.0.1`, not published); its API changes without notice. This file lists what an application can see. The full note of each piece of work is in [`changes/`](changes).
+macon-ui is in beta (`0.1.0-beta.1`, not published to crates.io); its API changes without notice. This file lists what an application can see. The full note of each piece of work is in [`changes/`](changes).
 
-## Unreleased
+## 0.1.0-beta.1 (not released yet)
+
+Built on macon-engine `v0.1.0-beta.1`, with Rust 1.96.0.
+
+### Known limits
+
+The limits of each widget are in the [README](README.md#known-limits); those of the engine are in its [release notes](https://github.com/maconsw/macon-engine/blob/v0.1.0-beta.1/docs/RELEASE_NOTES.md) (in Vietnamese). The main ones:
+
+- Most features were tested with simulated events only. Only the table and the dock have a recorded check by hand in a real window, on Windows 11 and an older commit. Real input methods (Telex, Unikey, Japanese IME) and the clipboard of an operating system were not tried with macon-ui.
+- No accessibility: screen readers cannot read an application.
+- The engine was tried in real windows on Windows with one NVIDIA GPU only, not with AMD or Intel. macOS and iOS have never been run; web and Android are experimental.
+- A window draws every frame in full, even when little changed.
+- After a lost GPU device, the application must create its textures again at `PlatformEvent::GpuRestored`. Tested with a simulated loss only.
+- One window per application, and no files dropped from the system. On a touch screen only the first finger acts, as the mouse, and a swipe does not scroll.
 
 ### Added
 
@@ -75,7 +88,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A text field that loses focus while an IME is composing commits the unfinished text to itself instead of cancelling it, and so does pressing inside the composing field. If application code ran since the last `view`, the text waits for the rebuild and is inserted into the new value. Only simulated events were tested, not a real IME.
 - A focused `TextInput` or `TextArea` now always takes Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, even when there is nothing to undo or redo. An application that handled them in `Ui::on_platform_event` no longer sees them there while a field has the focus: handle them in `Ui::on_key`, which runs before the field.
 - `testing::dump_display_list` prints ` weight=` and ` style=` for text that is not regular and upright. A golden file with bold or italic text changes: write it again with `MACON_UI_UPDATE_GOLDEN=1`.
-- macon-engine is now at `fe7ee82`. What an application can see (from the engine's notes; none of it was checked on a real window here):
+- macon-engine is now at its tag `v0.1.0-beta.1` (`e64c296`). What an application can see (from the engine's notes; none of it was checked on a real window here):
   - **Breaking:** `engine::display_list::Span` and the engine's text style `TextStyle` are `#[non_exhaustive]`: replace struct literals with `new(..)` and the `with_*` methods, and add `..` to patterns. Both get `weight` and `style` for bold and italic text (experimental; a font family without the face is drawn regular).
   - **Breaking:** `engine::text::{GlyphReport, TextStats}` are `#[non_exhaustive]`.
   - New experimental `ClipShape::rounded_rect` for rounded clips in a canvas. `testing::audit_text_contrast` follows the rounded shape of such a clip: what lies in a cut corner is not measured as visible. It does not model the anti-aliased edge.
@@ -114,6 +127,9 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - Experimental: text alignment with `TextStyle::with_align(TextAlign)` (`engine::text::TextAlign`: `Start` (default), `Left`, `Center`, `Right`, `End`), for text drawn in a canvas or measured by hand; macon-ui widgets do not set it. Measured sizes do not change, so with a `max_width` aligned text can lie outside the measured width. `testing::audit_text_contrast` and `testing::dump_display_list` ignore the alignment: the audit probes from the text origin and can miss aligned text, and two lists that differ only in alignment dump the same.
   - With Direct3D 12 or Vulkan on desktop, closing an application no longer waits for ever on a hung graphics driver: the window hides and `run` returns after at most 5 seconds of waiting for the driver. Until that release finishes, `OffscreenRenderer::new` in the same process returns `Error::Device`. The engine tested this with a simulation only.
   - An `OffscreenRenderer` with a retained target (off by default) now copies or redraws only what changed. The engine checked that the image matches a full redraw on lavapipe only. Windows still draw every frame in full.
+  - When the GPU budget is short, textures of viewports that the frame no longer uses are released before any content is dropped. Before, hiding a large viewport could make shapes or text disappear.
+  - A glyph built from too many nested components (a broken or hostile font), or from a `VARC` table, is left blank and counted in `Diagnostics::glyphs_unsupported`; the nested ones could freeze the application before. Nested subroutines of CFF fonts (usually `.otf`) are not limited yet: load fonts from trusted sources only.
+  - On the web (experimental), a wheel event carries the pointer position of the browser event itself, not the last known one.
 
 ### Fixed
 
