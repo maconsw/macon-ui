@@ -403,10 +403,10 @@ pub enum LayoutError {
 impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Reconcile(e) => write!(f, "không dựng được cây id: {e}"),
+            Self::Reconcile(e) => write!(f, "could not build the id tree: {e}"),
             Self::InvalidViewport(s) => write!(
                 f,
-                "viewport {}x{} phải hữu hạn, không âm và không quá {MAX_DIMENSION}",
+                "viewport {}x{} must be finite, non-negative and at most {MAX_DIMENSION}",
                 s.width, s.height
             ),
         }

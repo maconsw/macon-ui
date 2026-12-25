@@ -144,13 +144,15 @@ pub enum ChordParseError {
 impl fmt::Display for ChordParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => f.write_str("tổ hợp phím rỗng hoặc thiếu phím chính"),
-            Self::UnknownKey(token) => write!(f, "không nhận ra phím hoặc phím bổ trợ {token:?}"),
-            Self::EmptySegment => f.write_str("tổ hợp phím có đoạn rỗng giữa các dấu '+'"),
-            Self::DuplicateModifier(token) => {
-                write!(f, "phím bổ trợ {token:?} được viết lặp trong tổ hợp phím")
+            Self::Empty => f.write_str("the key chord is empty or has no main key"),
+            Self::UnknownKey(token) => write!(f, "unknown key or modifier {token:?}"),
+            Self::EmptySegment => {
+                f.write_str("the key chord has an empty segment between '+' signs")
             }
-            Self::Duplicate(label) => write!(f, "tổ hợp phím {label} đã được ràng buộc"),
+            Self::DuplicateModifier(token) => {
+                write!(f, "modifier {token:?} is repeated in the key chord")
+            }
+            Self::Duplicate(label) => write!(f, "key chord {label} is already bound"),
         }
     }
 }
@@ -852,6 +854,6 @@ mod tests {
         assert!(!ChordParseError::Empty.to_string().is_empty());
         assert!(!ChordParseError::EmptySegment.to_string().is_empty());
         let dup = ChordParseError::DuplicateModifier("Ctrl".into()).to_string();
-        assert!(dup.contains("Ctrl") && dup.contains("lặp"));
+        assert!(dup.contains("Ctrl") && dup.contains("repeated"));
     }
 }

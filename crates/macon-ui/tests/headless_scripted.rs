@@ -354,7 +354,7 @@ fn a_frame_build_error_reaches_the_caller_of_run_scripted() {
         Ok(_) => panic!("khung lỗi không được báo thành công"),
     };
     assert!(matches!(err, Error::EventLoop(_)), "{err:?}");
-    assert!(err.to_string().contains("không dựng được khung"), "{err}");
+    assert!(err.to_string().contains("could not build a frame"), "{err}");
 }
 
 /// Hợp đồng chạy lại: input mốc `0` hit-test trên layout CÓ SẴN. `UiApp` mới chưa có layout nên trượt; `UiApp`

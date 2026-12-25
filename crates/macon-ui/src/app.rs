@@ -357,15 +357,15 @@ pub enum UiError {
 impl fmt::Display for UiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Reconcile(e) => write!(f, "cây view không hợp lệ: {e}"),
-            Self::Layout(e) => write!(f, "layout lỗi: {e}"),
-            Self::Paint(e) => write!(f, "vẽ lỗi: {e}"),
+            Self::Reconcile(e) => write!(f, "invalid view tree: {e}"),
+            Self::Layout(e) => write!(f, "layout error: {e}"),
+            Self::Paint(e) => write!(f, "paint error: {e}"),
             Self::SettleLimit { limit } => write!(
                 f,
-                "chuyển trạng thái canvas do on_message gây ra lồng quá {limit} tầng trong một sự kiện \
-                 (app đổi focus mãi?)"
+                "canvas state transitions caused by on_message nested more than {limit} levels in one event \
+                 (app keeps moving focus?)"
             ),
-            Self::VirtualList(e) => write!(f, "danh sách ảo không hợp lệ: {e}"),
+            Self::VirtualList(e) => write!(f, "invalid virtual list: {e}"),
         }
     }
 }

@@ -1587,7 +1587,7 @@ fn a_focus_ping_pong_is_bounded_and_keys_never_reach_a_canvas_before_its_focus_g
     let error = app.settle_error().cloned();
     assert_eq!(error, Some(UiError::SettleLimit { limit: 8 }));
     assert!(
-        error.is_some_and(|e| e.to_string().contains("8 tầng")),
+        error.is_some_and(|e| e.to_string().contains("8 levels")),
         "thông điệp lỗi nói rõ giới hạn"
     );
     for event in [

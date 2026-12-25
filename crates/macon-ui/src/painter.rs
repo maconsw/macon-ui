@@ -32,11 +32,11 @@ pub enum PaintError {
 impl fmt::Display for PaintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Clip(why) => write!(f, "nhóm clip không hợp lệ: {why}"),
+            Self::Clip(why) => write!(f, "invalid clip group: {why}"),
             Self::NotReconciled(id) => {
                 write!(
                     f,
-                    "canvas {id} chưa có trong runtime: cần reconcile cây trước khi vẽ"
+                    "canvas {id} is not in the runtime yet: reconcile the tree before painting"
                 )
             }
         }

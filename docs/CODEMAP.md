@@ -132,8 +132,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
   - Cài đặt: `HostMeasure` (`src/app.rs:561`), `Context` (`src/host.rs:248`), `UiHost + '_` (`src/host.rs:256`), `TextSystem` (`src/host.rs:262`), `FixedAdvanceMeasure` (`src/layouts.rs:108`), `FakeHost` (`src/testing/host.rs:358`)
-- `Ui` (`runtime`, `src/runtime.rs:320`, `pub`)
-  - `fn`: `update` L325, `view` L328, `theme` L331, `on_message` L336, `on_key` L352, `on_platform_event` L371
+- `Ui` (`runtime`, `src/runtime.rs:324`, `pub`)
+  - `fn`: `update` L329, `view` L332, `theme` L335, `on_message` L340, `on_key` L356, `on_platform_event` L375
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:421`) (test-only), `Flaky` (`src/invalidation_model.rs:1870`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2346`) (test-only), `Field` (`src/invalidation_model.rs:2424`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2534`) (test-only), `Note` (`src/invalidation_model.rs:2664`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3418`) (test-only), `TableApp` (`src/invalidation_model.rs:3697`) (test-only), `WrapSplit` (`src/invalidation_model.rs:3833`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
 - `UiHost` (`host`, `src/host.rs:48`, `pub`)
   - `fn`: `measure_text` L50, `request_redraw` L52, `request_redraw_after` L54, `set_timer_after` L56, `cancel_timer` L64, `set_redraw_mode` L66, `draw` L68, `set_cursor` L70, `set_ime_cursor_area` L73, `proxy` L75, `exit` L77, `text_generation` L84, `caret_metrics` L92, `set_clipboard_text` L106, `request_clipboard_text` L125, `set_ime_allowed` L131, `window_command` L136, `system_theme` L141, `create_texture` L146, `update_texture` L152, `destroy_texture` L162, `max_texture_dimension` L167
@@ -240,13 +240,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Quy tắc pointer capture (experimental): kiểu dữ liệu và hàm thuần; `dispatch` nối vào sự kiện con trỏ.
 - Tệp: `src/capture.rs`
 - API (mục `pub` cấp tệp gốc `src/capture.rs`):
-  - struct: `PointerCapture` L49
+  - struct: `PointerCapture` L51
   - enum: `CaptureError` L29
 - Phương thức (`impl Type`):
-  - `PointerCapture` (`src/capture.rs:53`): `new` L55, `owner` L60, `begin` L68, `release` L82, `widgets_removed` L92, `window_focus_lost` L100, `press_while_captured` L106, `released_outside` L112, `pointer_left` L118
+  - `PointerCapture` (`src/capture.rs:55`): `new` L57, `owner` L62, `begin` L70, `release` L84, `widgets_removed` L94, `window_focus_lost` L102, `press_while_captured` L108, `released_outside` L114, `pointer_left` L120
 - `impl Trait for Type`:
   - `fmt::Display for CaptureError` (`src/capture.rs:37`): `fmt`
-  - `std::error::Error for CaptureError` (`src/capture.rs:45`): (không có `fn`)
+  - `std::error::Error for CaptureError` (`src/capture.rs:47`): (không có `fn`)
 - Phụ thuộc: `id`
 - Được dùng bởi: `runtime`
 - Test đơn vị trong module (`#[test]`): 14
@@ -449,16 +449,16 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dock_model/random_tests.rs` (test-only) [1 test]: Chuỗi thao tác ngẫu nhiên (seed cố định) so với một mô hình tham chiếu viết riêng: cây đệ quy `Ref`, không dùng chung mã sửa cây với `DockTree`. Mỗi nút tham chiếu mang một nhãn; `Ids` kiểm nhãn ↔ id thật không đổi và id mới không trùng id từng có.
   - `src/dock_model/tests.rs` (test-only) [19 test]: (test đơn vị)
 - API (mục `pub` cấp tệp gốc `src/dock_model.rs`):
-  - struct: `DockGroup` L180, `DockSplit` L186, `DockTree` L197, `GroupId` L26, `SplitId` L37
-  - enum: `DockAction` L84, `DockError` L108, `DockNode` L174, `DockSide` L48, `DockSpec` L150, `DockTarget` L62
+  - struct: `DockGroup` L182, `DockSplit` L188, `DockTree` L199, `GroupId` L26, `SplitId` L37
+  - enum: `DockAction` L84, `DockError` L108, `DockNode` L176, `DockSide` L48, `DockSpec` L152, `DockTarget` L62
   - const: `MAX_DEPTH` L18, `MAX_RATIO` L20, `MIN_RATIO` L19
 - Phương thức (`impl Type`):
   - `GroupId` (`src/dock_model.rs:28`): `number` L30
   - `SplitId` (`src/dock_model.rs:39`): `number` L41
-  - `DockTree` (`src/dock_model.rs:205`): `new` L208, `root` L226, `group` L230, `split` L234, `group_of` L240, `insert` L248, `apply` L259, `to_spec` L292, `from_spec` L335
+  - `DockTree` (`src/dock_model.rs:207`): `new` L210, `root` L228, `group` L232, `split` L236, `group_of` L242, `insert` L250, `apply` L261, `to_spec` L294, `from_spec` L337
 - `impl Trait for Type`:
   - `fmt::Display for DockError` (`src/dock_model.rs:129`): `fmt`
-  - `std::error::Error for DockError` (`src/dock_model.rs:145`): (không có `fn`)
+  - `std::error::Error for DockError` (`src/dock_model.rs:147`): (không có `fn`)
 - Phụ thuộc: `id`, `layout_types`
 - Được dùng bởi: `components`, `dispatch`, `widgets`
 - Test đơn vị trong module (`#[test]`): 20
@@ -837,19 +837,19 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/runtime.rs` [40 test]: (gốc module, mô tả ở trên)
   - `src/runtime/cx.rs`: Định nghĩa [`UiCx`]: ngữ cảnh mà trait [`Ui`](crate::runtime::Ui) nhận trong chữ ký, nên kiểu khai báo ở đây; các phương thức của nó cài ở `crate::app` (chúng gọi `dispatch`). `runtime` không gọi phương thức nào của nó.
 - API (mục `pub` cấp tệp gốc `src/runtime.rs`):
-  - struct: `KeyPress` L291, `ReconcileReport` L380, `ResolvedWidget` L74, `UiRuntime` L451
-  - enum: `EventFlow` L281, `ReconcileError` L50
-  - trait: `Ui` L320
-  - fn: `resolve_ids` L88
+  - struct: `KeyPress` L295, `ReconcileReport` L384, `ResolvedWidget` L78, `UiRuntime` L455
+  - enum: `EventFlow` L285, `ReconcileError` L50
+  - trait: `Ui` L324
+  - fn: `resolve_ids` L92
   - `pub use`: `WidgetState` L40
 - Phương thức (`impl Type`):
-  - `KeyPress` (`src/runtime.rs:300`): `new` L302
-  - `UiRuntime` (`src/runtime.rs:531`): `new` L533, `reconcile` L544, `len` L1062, `is_empty` L1067, `contains` L1072, `state` L1077, `state_mut` L1082, `capture` L1087, `capture_mut` L1092, `focused` L1152, `hovered` L1157, `scroll_offset` L1198
+  - `KeyPress` (`src/runtime.rs:304`): `new` L306
+  - `UiRuntime` (`src/runtime.rs:535`): `new` L537, `reconcile` L548, `len` L1066, `is_empty` L1071, `contains` L1076, `state` L1081, `state_mut` L1086, `capture` L1091, `capture_mut` L1096, `focused` L1156, `hovered` L1161, `scroll_offset` L1202
 - `impl Trait for Type`:
   - `fmt::Display for ReconcileError` (`src/runtime.rs:60`): `fmt`
-  - `std::error::Error for ReconcileError` (`src/runtime.rs:70`): (không có `fn`)
-  - `Iterator for Preorder` (`src/runtime.rs:204`): `next`
-  - `fmt::Debug for Interrupted` (`src/runtime.rs:512`): `fmt`
+  - `std::error::Error for ReconcileError` (`src/runtime.rs:74`): (không có `fn`)
+  - `Iterator for Preorder` (`src/runtime.rs:208`): `next`
+  - `fmt::Debug for Interrupted` (`src/runtime.rs:516`): `fmt`
   - `fmt::Debug for UiCx` (`src/runtime/cx.rs:40`): `fmt`
 - Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `layouts`, `paint`, `testing`, `widgets`
@@ -933,17 +933,17 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Phím tắt (experimental): tổ hợp phím [`KeyChord`], cách đọc/ghi chuỗi như `"Ctrl+Shift+T"`, và bảng ràng buộc [`Shortcuts`] từ tổ hợp phím sang thông điệp của ứng dụng.
 - Tệp: `src/shortcuts.rs`
 - API (mục `pub` cấp tệp gốc `src/shortcuts.rs`):
-  - struct: `KeyChord` L120, `Shortcuts` L328
+  - struct: `KeyChord` L120, `Shortcuts` L330
   - enum: `ChordKey` L91, `ChordParseError` L131
 - Phương thức (`impl Type`):
-  - `KeyChord` (`src/shortcuts.rs:160`): `key` L162, `ctrl` L167, `shift` L172, `alt` L177, `logo` L182, `parse` L202, `matches` L275, `label` L295
-  - `Shortcuts` (`src/shortcuts.rs:340`): `new` L342, `bind` L353, `iter` L363, `len` L368, `is_empty` L373
-  - `Shortcuts` (`src/shortcuts.rs:378`): `lookup` L380
+  - `KeyChord` (`src/shortcuts.rs:162`): `key` L164, `ctrl` L169, `shift` L174, `alt` L179, `logo` L184, `parse` L204, `matches` L277, `label` L297
+  - `Shortcuts` (`src/shortcuts.rs:342`): `new` L344, `bind` L355, `iter` L365, `len` L370, `is_empty` L375
+  - `Shortcuts` (`src/shortcuts.rs:380`): `lookup` L382
 - `impl Trait for Type`:
   - `Hash for ChordKey` (`src/shortcuts.rs:99`): `hash`
   - `fmt::Display for ChordParseError` (`src/shortcuts.rs:144`): `fmt`
-  - `std::error::Error for ChordParseError` (`src/shortcuts.rs:158`): (không có `fn`)
-  - `Default for Shortcuts` (`src/shortcuts.rs:332`): `default`
+  - `std::error::Error for ChordParseError` (`src/shortcuts.rs:160`): (không có `fn`)
+  - `Default for Shortcuts` (`src/shortcuts.rs:334`): `default`
 - Phụ thuộc: (không module nào trong crate)
 - Được dùng bởi: `app`, `dispatch`, `testing`
 - Test đơn vị trong module (`#[test]`): 33

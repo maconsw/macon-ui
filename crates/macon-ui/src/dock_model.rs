@@ -129,15 +129,17 @@ pub enum DockError {
 impl fmt::Display for DockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DuplicatePanel(key) => write!(f, "bảng {:?} đã có trong dock", key.as_str()),
-            Self::UnknownPanel(key) => write!(f, "dock không có bảng {:?}", key.as_str()),
-            Self::UnknownGroup(id) => write!(f, "dock không có nhóm {}", id.0),
-            Self::UnknownSplit(id) => write!(f, "dock không có chia {}", id.0),
-            Self::IndexOutOfRange => f.write_str("vị trí nằm ngoài nhóm đích"),
-            Self::InvalidRatio => f.write_str("tỉ lệ của chia không hợp lệ"),
-            Self::EmptyGroup => f.write_str("bố cục có nhóm không bảng nào"),
-            Self::InvalidActive => f.write_str("bố cục chọn một tab không có"),
-            Self::TooDeep => write!(f, "dock sâu quá {MAX_DEPTH} tầng"),
+            Self::DuplicatePanel(key) => {
+                write!(f, "panel {:?} is already in the dock", key.as_str())
+            }
+            Self::UnknownPanel(key) => write!(f, "the dock has no panel {:?}", key.as_str()),
+            Self::UnknownGroup(id) => write!(f, "the dock has no group {}", id.0),
+            Self::UnknownSplit(id) => write!(f, "the dock has no split {}", id.0),
+            Self::IndexOutOfRange => f.write_str("index is outside the target group"),
+            Self::InvalidRatio => f.write_str("invalid split ratio"),
+            Self::EmptyGroup => f.write_str("the layout has a group with no panels"),
+            Self::InvalidActive => f.write_str("the layout selects a tab that does not exist"),
+            Self::TooDeep => write!(f, "the dock is deeper than {MAX_DEPTH} levels"),
         }
     }
 }

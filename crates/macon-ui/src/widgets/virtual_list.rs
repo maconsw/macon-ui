@@ -124,7 +124,7 @@ impl fmt::Display for VirtualListError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::KeyMismatch { index } => {
-                write!(f, "key_of({index}) khác khoá của row({index})")
+                write!(f, "key_of({index}) differs from the key of row({index})")
             }
         }
     }

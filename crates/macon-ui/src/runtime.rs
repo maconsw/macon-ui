@@ -61,7 +61,11 @@ impl fmt::Display for ReconcileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DuplicateKey { parent, key } => {
-                write!(f, "khóa `{}` trùng trong cùng cha {parent}", key.as_str())
+                write!(
+                    f,
+                    "duplicate key `{}` under the same parent {parent}",
+                    key.as_str()
+                )
             }
         }
     }

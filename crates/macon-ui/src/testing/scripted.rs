@@ -159,7 +159,7 @@ where
     // `into_app` bỏ phần còn lại của `UiApp`, kể cả `last_error`: báo trước khi bỏ, không để khung lỗi thành `Ok`.
     if let Some(e) = app.last_error() {
         return Err(Error::EventLoop(format!(
-            "UiApp không dựng được khung: {e}"
+            "UiApp could not build a frame: {e}"
         )));
     }
     Ok(app.into_app())

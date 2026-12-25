@@ -37,7 +37,9 @@ pub enum CaptureError {
 impl fmt::Display for CaptureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AlreadyCaptured { owner } => write!(f, "con trỏ đã bị {owner} giữ"),
+            Self::AlreadyCaptured { owner } => {
+                write!(f, "the pointer is already captured by {owner}")
+            }
         }
     }
 }
