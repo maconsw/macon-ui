@@ -107,7 +107,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - Experimental: `engine::headless::InputScript::with_texture_failure` makes the next texture creation or update in a headless run fail, to test how an application handles `TextureStatus::Failed`.
   - On Windows, a touch is no longer cancelled when the mouse leaves the window while a finger is down.
   - On Android, the engine loads the fonts of `/system/fonts` and picks the generic families from them, so an application no longer stops at start with `no system fonts found`. iOS does the same with its system fonts; nothing has run on an iOS device.
-  - Experimental: `engine::Context::safe_area_insets()` and `PlatformEvent::SafeAreaChanged` report the safe area on mobile (always zero on desktop and web). macon-ui does not inset its layout by it. Not checked on a phone.
+  - Experimental: the engine reports the safe area on mobile (always zero on desktop and web) through `engine::platform::Context::safe_area_insets()` and `PlatformEvent::SafeAreaChanged`. An application built on `Ui` gets the insets only from that event, in `Ui::on_platform_event`; the event does not request a frame by itself. macon-ui does not inset its layout by them. Not checked on a phone.
 
 ### Fixed
 
