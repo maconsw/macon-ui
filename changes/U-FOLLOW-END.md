@@ -49,7 +49,8 @@ bám chênh nhau không quá khoảng 2 % ở cỡ cây này.
 
 ## Giới hạn đã biết
 
-- Nội dung chèn hay đổi cỡ **phía trên** chỗ đang đọc (nạp tin cũ) vẫn đẩy chỗ đang đọc đi. Không thuộc #157.
+- Nội dung chèn hay đổi cỡ **phía trên** chỗ đang đọc (nạp tin cũ) nay không còn đẩy chỗ đang đọc đi trong `scroll_view`: xem
+  `changes/U-VARIABLE-LIST.md` (#158). `scroll_row` thì vẫn đẩy.
 - `scroll_into_view` tới một tin cao hơn vùng nhìn căn theo đỉnh tin, nên cũng làm thôi bám.
 - Nhảy về cuối là tức thì, không có chuyển động.
 - Thông điệp của `on_end_change` tới sau khi khung đã vẽ, nên nút hiện chậm một khung.
