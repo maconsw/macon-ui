@@ -358,7 +358,7 @@ pub(crate) struct RowTable {
 
 /// Bit thấp nhất của `i > 0`.
 fn lowbit(i: usize) -> usize {
-    i & i.wrapping_neg()
+    i.isolate_lowest_one()
 }
 
 impl RowTable {
