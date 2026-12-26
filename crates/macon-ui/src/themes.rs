@@ -28,7 +28,7 @@
 
 use crate::engine::geometry::Color;
 use crate::engine::graphics::effect::BoxShadow;
-use crate::engine::text::{FontFamily, TextStyle};
+use crate::engine::text::{FontFamily, FontWeight, TextStyle};
 use crate::styles::{WCAG_AA_NON_TEXT, WCAG_AA_NORMAL_TEXT, contrast_ratio, hex};
 use crate::themes::roles::{BorderRole, Elevation, SurfaceRole, TextRole};
 use std::time::Duration;
@@ -479,11 +479,11 @@ impl SpacingTokens {
     }
 }
 
-/// Experimental: Text: font family, size scale (dp) and the height of one "line" when scrolling.
+/// Experimental: Text: font family, size scale (dp), weights and the height of one "line" when scrolling.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Typography {
-    /// Default font family. There is no weight token yet: set it on the element with `Element::font_weight`.
+    /// Default font family.
     pub family: FontFamily,
     /// Caption.
     pub caption: f32,
@@ -499,40 +499,56 @@ pub struct Typography {
     pub mono: FontFamily,
     /// Monospace text size (dp).
     pub mono_size: f32,
+    /// Weight of captions. All five weights are `NORMAL` in the built-in themes;
+    /// [`Element::font_weight`](crate::components::Element::font_weight) wins over them. A family without a face of that
+    /// weight is drawn with its nearest face.
+    pub caption_weight: FontWeight,
+    /// Weight of body text, buttons and fields.
+    pub body_weight: FontWeight,
+    /// Weight of section titles.
+    pub title_weight: FontWeight,
+    /// Weight of large headings.
+    pub headline_weight: FontWeight,
+    /// Weight of monospace text.
+    pub mono_weight: FontWeight,
 }
 
 impl Typography {
-    fn style(&self, size: f32) -> TextStyle {
-        TextStyle::new(size).with_family(self.family)
+    fn style(&self, size: f32, weight: FontWeight) -> TextStyle {
+        TextStyle::new(size)
+            .with_family(self.family)
+            .with_weight(weight)
     }
 
     /// Experimental: Caption text style.
     pub fn caption_style(&self) -> TextStyle {
-        self.style(self.caption)
+        self.style(self.caption, self.caption_weight)
     }
 
     /// Experimental: Body text style.
     pub fn body_style(&self) -> TextStyle {
-        self.style(self.body)
+        self.style(self.body, self.body_weight)
     }
 
     /// Experimental: Section title text style.
     pub fn title_style(&self) -> TextStyle {
-        self.style(self.title)
+        self.style(self.title, self.title_weight)
     }
 
     /// Experimental: Large heading text style.
     pub fn headline_style(&self) -> TextStyle {
-        self.style(self.headline)
+        self.style(self.headline, self.headline_weight)
     }
 
     /// Experimental: Monospace text style (`mono` at size `mono_size`).
     pub fn mono_style(&self) -> TextStyle {
-        TextStyle::new(self.mono_size).with_family(self.mono)
+        TextStyle::new(self.mono_size)
+            .with_family(self.mono)
+            .with_weight(self.mono_weight)
     }
 
-    /// Experimental: Text style by role (`TextRole`): `Caption`, `Body`, `Title`, `Headline` use the theme's size
-    /// scale with the family `family`; `Mono` uses [`Typography::mono_style`].
+    /// Experimental: Text style by role (`TextRole`): `Caption`, `Body`, `Title`, `Headline` use the theme's sizes
+    /// and weights with the family `family`; `Mono` uses [`Typography::mono_style`].
     pub fn style_for(&self, role: TextRole) -> TextStyle {
         match role {
             TextRole::Caption => self.caption_style(),
@@ -859,6 +875,11 @@ impl Theme {
                 scroll_line_height: 20.0,
                 mono: FontFamily::Monospace,
                 mono_size: 14.0,
+                caption_weight: FontWeight::NORMAL,
+                body_weight: FontWeight::NORMAL,
+                title_weight: FontWeight::NORMAL,
+                headline_weight: FontWeight::NORMAL,
+                mono_weight: FontWeight::NORMAL,
             },
             motion: MotionTokens {
                 fast: Duration::from_millis(100),

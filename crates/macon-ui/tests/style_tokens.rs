@@ -1,9 +1,10 @@
-//! Token kiểu giao diện của theme (`RadiusTokens::full`, `Theme::with_density`): tác dụng
+//! Token kiểu giao diện của theme (`RadiusTokens::full`, `Theme::with_density`, độ đậm theo vai trò của `Typography`): tác dụng
 //! lên layout và bản vẽ, và mặc định giữ hình cũ.
 
-use macon_ui::components::Element;
+use macon_ui::components::{Element, TextRole};
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::Size;
+use macon_ui::engine::text::FontWeight;
 use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutTree, layout};
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::UiRuntime;
@@ -92,4 +93,57 @@ fn no_density_goes_below_the_minimum_target() {
             );
         }
     }
+}
+
+/// Độ đậm của mọi đoạn chữ, theo thứ tự vẽ.
+fn weights(list: &DisplayList) -> Vec<FontWeight> {
+    list.iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) => Some(t.style.weight),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_text_role_takes_its_weight_from_the_theme() {
+    let mut theme = Theme::light();
+    theme.typography.caption_weight = FontWeight::LIGHT;
+    theme.typography.body_weight = FontWeight::MEDIUM;
+    theme.typography.title_weight = FontWeight::SEMIBOLD;
+    theme.typography.headline_weight = FontWeight::BLACK;
+    let root = || -> El {
+        Element::column(vec![
+            Element::label("a").text_role(TextRole::Caption),
+            Element::label("b"),
+            Element::label("c").text_role(TextRole::Title),
+            Element::label("d").text_role(TextRole::Headline),
+            Element::button("e", ()),
+            Element::label("f")
+                .text_role(TextRole::Title)
+                .font_weight(FontWeight::NORMAL),
+        ])
+    };
+    assert_eq!(
+        weights(&draw(&root(), &theme).0),
+        [
+            FontWeight::LIGHT,
+            FontWeight::MEDIUM,
+            FontWeight::SEMIBOLD,
+            FontWeight::BLACK,
+            FontWeight::MEDIUM,
+            FontWeight::NORMAL,
+        ]
+    );
+    let plain = weights(&draw(&root(), &Theme::light()).0);
+    assert_eq!(plain, [FontWeight::NORMAL; 6]);
+}
+
+#[test]
+fn monospace_text_has_its_own_weight() {
+    let mut theme = Theme::light();
+    theme.typography.body_weight = FontWeight::BOLD;
+    assert_eq!(theme.typography.mono_style().weight, FontWeight::NORMAL);
+    theme.typography.mono_weight = FontWeight::MEDIUM;
+    assert_eq!(theme.typography.mono_style().weight, FontWeight::MEDIUM);
 }

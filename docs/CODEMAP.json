@@ -3544,7 +3544,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 4
+            "tests": 6
           },
           {
             "file": "tests/switch.rs",
@@ -6977,7 +6977,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 4
+            "tests": 6
           },
           {
             "file": "tests/switch.rs",
@@ -7250,7 +7250,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 4
+            "tests": 6
           },
           {
             "file": "tests/tabs.rs",
@@ -8410,7 +8410,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 4
+            "tests": 6
           },
           {
             "file": "tests/system_theme.rs",
@@ -10539,7 +10539,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 550,
+          "line": 566,
           "name": "ControlTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10563,7 +10563,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 653,
+          "line": 669,
           "name": "MotionTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10595,7 +10595,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 686,
+          "line": 702,
           "name": "Theme",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10619,7 +10619,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 640,
+          "line": 656,
           "name": "Density",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10811,41 +10811,41 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 504,
+          "line": 516,
           "methods": [
             {
               "class": "production",
-              "line": 510,
+              "line": 524,
               "name": "caption_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 515,
+              "line": 529,
               "name": "body_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 520,
+              "line": 534,
               "name": "title_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 525,
+              "line": 539,
               "name": "headline_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 530,
+              "line": 544,
               "name": "mono_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 536,
+              "line": 552,
               "name": "style_for",
               "vis": "pub"
             }
@@ -10857,17 +10857,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 586,
+          "line": 602,
           "methods": [
             {
               "class": "production",
-              "line": 592,
+              "line": 608,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 625,
+              "line": 641,
               "name": "target_sizes",
               "vis": "pub"
             }
@@ -10879,11 +10879,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 664,
+          "line": 680,
           "methods": [
             {
               "class": "production",
-              "line": 666,
+              "line": 682,
               "name": "new",
               "vis": "pub"
             }
@@ -10895,23 +10895,23 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 705,
+          "line": 721,
           "methods": [
             {
               "class": "production",
-              "line": 707,
+              "line": 723,
               "name": "light",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 747,
+              "line": 763,
               "name": "dark",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 802,
+              "line": 818,
               "name": "with_density",
               "vis": "pub"
             }
@@ -10923,11 +10923,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 889,
+          "line": 910,
           "methods": [
             {
               "class": "production",
-              "line": 891,
+              "line": 912,
               "name": "default",
               "vis": ""
             }
@@ -11140,7 +11140,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 4
+            "tests": 6
           },
           {
             "file": "tests/switch.rs",

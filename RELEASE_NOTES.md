@@ -89,6 +89,7 @@ The limits of each widget are in the [README](README.md#known-limits); those of 
 - **Rounded corners cut the content** (experimental): `Element::clip_children(true)` cuts the children of a card, column or scroll area at its rounded corners, inside its border, for a picture or a coloured header that reaches the edge. It is off by default. The focus ring is never cut. New field `LayoutProps::clip_children`. At most four rounded cuts work inside each other.
 - **Fully round corners** (experimental): new field `RadiusTokens::full`, set to `RadiusTokens::FULL`. `Element::radius(theme.radius.full)` makes a button a pill and a square picture a circle, whatever its size. The built-in themes use it nowhere.
 - **Density** (experimental): `Theme::with_density(Density::Compact)` or `Comfortable` returns the theme with tighter or wider spacing and control heights; `Density::Standard` is the built-in one. No height goes below `controls.min_target`. It replaces values the application set before, so call it first.
+- **Text weight in the theme** (experimental): new fields `caption_weight`, `body_weight`, `title_weight`, `headline_weight` and `mono_weight` of `Typography`, all `NORMAL` in the built-in themes. `Element::font_weight` wins over them.
 - `testing::dump_display_list` prints ` shadow=` and ` inner_shadow=` for rectangles that have them. Other lines are unchanged.
 
 ### Changed
