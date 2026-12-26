@@ -393,7 +393,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3096,
+          "line": 3099,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -642,101 +642,101 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 1209,
+          "line": 1210,
           "methods": [
             {
               "class": "production",
-              "line": 1215,
+              "line": 1216,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1265,
+              "line": 1266,
               "name": "with_draw",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1275,
+              "line": 1276,
               "name": "with_focus_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1281,
+              "line": 1282,
               "name": "app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1287,
+              "line": 1288,
               "name": "app_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1326,
+              "line": 1327,
               "name": "into_app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1331,
+              "line": 1332,
               "name": "runtime",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1336,
+              "line": 1337,
               "name": "layout",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1342,
+              "line": 1343,
               "name": "click_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1350,
+              "line": 1351,
               "name": "interactive_ids",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1367,
+              "line": 1368,
               "name": "view_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1373,
+              "line": 1374,
               "name": "frame_stats",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1441,
+              "line": 1442,
               "name": "last_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1449,
+              "line": 1450,
               "name": "settle_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1456,
+              "line": 1457,
               "name": "handle",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 2083,
+              "line": 2084,
               "name": "post",
               "vis": "pub"
             }
@@ -914,11 +914,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1195,
+          "line": 1196,
           "methods": [
             {
               "class": "production",
-              "line": 1196,
+              "line": 1197,
               "name": "fmt",
               "vis": ""
             }
@@ -930,11 +930,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2979,
+          "line": 2982,
           "methods": [
             {
               "class": "production",
-              "line": 2983,
+              "line": 2986,
               "name": "event",
               "vis": ""
             }
@@ -1192,7 +1192,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 16
@@ -3586,7 +3586,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 25
@@ -5597,7 +5597,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 8
@@ -6984,7 +6984,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 38
@@ -8362,7 +8362,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 40
@@ -10038,7 +10038,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 12
@@ -13149,7 +13149,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 109
@@ -13853,7 +13853,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 7
@@ -15716,7 +15716,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 0
@@ -16193,7 +16193,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 11
@@ -16396,7 +16396,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 30
@@ -16635,7 +16635,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 6
+            "tests": 7
           }
         ],
         "unit": 0

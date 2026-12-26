@@ -63,15 +63,26 @@ fn in_row<A: Ui>(h: &Harness<A>, row: usize, name: &str) -> Option<WidgetId>
 where
     A::Msg: Clone + 'static,
 {
-    let nodes = h.layout().nodes();
-    let keyed = |id: &WidgetId, key: Key| id.parent().is_some_and(|p| p.keyed_child(key) == *id);
-    let row = nodes
-        .iter()
-        .find(|n| n.tag == "list_entry" && keyed(&n.id, key(row)))?;
-    let mut inside = nodes.iter().filter(|n| n.id.is_descendant_of(&row.id));
-    inside
-        .find(|n| keyed(&n.id, Key::new(name)))
+    let row = built_row(h, row)?;
+    let mut nodes = h.layout().nodes().iter();
+    nodes
+        .find(|n| n.id.is_descendant_of(&row) && keyed(&n.id, Key::new(name)))
         .map(|n| n.id.clone())
+}
+
+/// Hàng `row`, nếu nó đang được dựng.
+fn built_row<A: Ui>(h: &Harness<A>, row: usize) -> Option<WidgetId>
+where
+    A::Msg: Clone + 'static,
+{
+    let mut nodes = h.layout().nodes().iter();
+    nodes
+        .find(|n| n.tag == "list_entry" && keyed(&n.id, key(row)))
+        .map(|n| n.id.clone())
+}
+
+fn keyed(id: &WidgetId, key: Key) -> bool {
+    id.parent().is_some_and(|p| p.keyed_child(key) == *id)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -294,6 +305,82 @@ fn a_canvas_dragged_while_its_row_is_scrolled_away_hears_that_it_lost_the_captur
     let of = |event| lost.iter().filter(|(i, e)| (*i, e) == (1, &event)).count();
     assert_eq!(of(CanvasEvent::CaptureLost), 1, "{lost:?}");
     assert_eq!(of(CanvasEvent::FocusLost), 1, "{lost:?}");
+}
+
+/// Vùng cuộn có ô nhập ở trên một danh sách ảo; cạnh nó là một canvas, chỉ có khi ô còn trống.
+struct Search {
+    query: String,
+    log: Vec<CanvasEvent>,
+}
+
+#[derive(Debug, Clone)]
+enum SearchMsg {
+    Query(String),
+    Canvas(CanvasEvent),
+}
+
+impl Ui for Search {
+    type Msg = SearchMsg;
+
+    fn update(&mut self, msg: SearchMsg) {
+        match msg {
+            SearchMsg::Query(query) => self.query = query,
+            SearchMsg::Canvas(event) => self.log.push(event),
+        }
+    }
+
+    fn view(&self) -> Element<SearchMsg> {
+        let field = TextInput::new(self.query.as_str(), SearchMsg::Query);
+        let list = VirtualList::new(200, RowHeight::Fixed(ROW), key, |i| {
+            VirtualRow::content(key(i), Element::label(format!("row {i}")))
+        });
+        let area = Element::scroll_view(vec![
+            Element::text_input(field).with_key("field"),
+            Element::virtual_list(list).with_key("list"),
+        ]);
+        let mut parts = vec![area.with_key("area").fill()];
+        if self.query.is_empty() {
+            let canvas =
+                Canvas::new(|_| DisplayList::new()).on_event(|e| Some(SearchMsg::Canvas(e)));
+            let canvas = Element::canvas(canvas).width(Length::Fixed(40.0));
+            parts.push(canvas.with_key("canvas"));
+        }
+        Element::row(parts).fill()
+    }
+}
+
+/// Một khung vừa dựng lại (gỡ canvas) vừa cuộn về con trỏ của ô vừa gõ (dựng hàng mới): lần layout lại không làm mất thông báo
+/// mà lần dựng lại vừa xếp.
+#[test]
+fn a_canvas_removed_in_a_frame_that_also_scrolls_to_the_caret_hears_that_the_pointer_left() {
+    let app = Search {
+        query: String::new(),
+        log: Vec::new(),
+    };
+    let mut h = Harness::new(app, VIEWPORT);
+    let find = |h: &Harness<Search>, tag: &str| {
+        let node = h.layout().nodes().iter().find(|n| n.tag == tag);
+        node.map(|n| n.id.clone())
+    };
+    let field = find(&h, "text_input").expect("ô");
+    let canvas = find(&h, "canvas").expect("canvas");
+    h.click(&field);
+    wheel(&mut h, 2_000.0);
+    assert_eq!(built_row(&h, 0), None, "hàng đầu đã bị bỏ");
+    let rect = h.rect_of(&canvas).expect("canvas đang hiện");
+    h.hover(Point::new(rect.origin.x + 5.0, 50.0));
+    assert_eq!(h.focused(), Some(field));
+    let (from, views) = (h.app().log.len(), h.view_count());
+
+    h.send_before_redraw(PlatformEvent::TextInput("a".to_owned()));
+    assert_eq!(h.app().query, "a");
+    assert_eq!(h.app().log[from..], [], "canvas còn đó tới khung sau");
+    h.send(PlatformEvent::RedrawRequested);
+
+    assert!(h.view_count() > views, "khung dựng lại");
+    assert_eq!(h.rect_of(&canvas), None, "canvas đã bị gỡ");
+    assert!(built_row(&h, 0).is_some(), "đã cuộn về ô");
+    assert_eq!(h.app().log[from..], [CanvasEvent::PointerLeft]);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -20,6 +20,10 @@ nó trong chỉ mục của khung trước (`UiApp::retired`). `relayout` ghi đ
 Nay `relayout` giữ chỉ mục cũ như `rebuild` khi khung có dựng hàng. Khung không dựng hàng thì không đời nào kết thúc, và `retired` để
 nguyên.
 
+Một khung có thể vừa `rebuild` vừa `relayout` (`reveal_caret`: ô vừa gõ nằm ngoài vùng nhìn), và mỗi lần có thể kết thúc đời của canvas
+khác nhau trước khi `settle` giao thông báo. Nên `retired` là danh sách: `rebuild` thay nó, `relayout` thêm vào, `settle` xoá khi hết
+thông báo chờ. Test: `a_canvas_removed_in_a_frame_that_also_scrolls_to_the_caret_hears_that_the_pointer_left`.
+
 ## 3. Danh sách ảo lồng luôn trống mà không ai biết
 
 `fill` không đi vào các hàng nó dựng, nên danh sách ảo hay bảng nằm trong hàng của danh sách ảo khác không có hàng. Đây là hành vi có chủ

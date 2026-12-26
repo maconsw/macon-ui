@@ -3948,11 +3948,11 @@ fn canvas_life_in<Msg>(index: &InputIndex<Msg>, id: Option<&WidgetId>) -> Option
 }
 
 /// Bộ nhận của đời `life`: canvas cùng id **và cùng thế hệ** trong chỉ mục hiện tại, không có thì trong chỉ mục của
-/// khung trước (`previous`, khi chốt khung). Đời đã kết thúc vì bị gỡ hoặc bị đặt lại chỉ còn ở khung trước, nên
+/// các khung trước (`previous`, khi chốt khung). Đời đã kết thúc vì bị gỡ hoặc bị đặt lại chỉ còn ở khung trước, nên
 /// sự kiện mất trạng thái của nó tới bộ nhận cũ, không bao giờ tới canvas mới cùng id.
 fn receiver<'a, Msg>(
     index: &'a InputIndex<Msg>,
-    previous: Option<&'a InputIndex<Msg>>,
+    previous: &'a [InputIndex<Msg>],
     life: &Life,
 ) -> Option<&'a Canvas<Msg>> {
     std::iter::once(index).chain(previous).find_map(|ix| {
@@ -3966,7 +3966,7 @@ fn receiver<'a, Msg>(
 /// ai nhận.
 fn emit_life<Msg>(
     index: &InputIndex<Msg>,
-    previous: Option<&InputIndex<Msg>>,
+    previous: &[InputIndex<Msg>],
     life: &Life,
     event: CanvasEvent,
 ) -> Option<Msg> {
@@ -3975,13 +3975,13 @@ fn emit_life<Msg>(
 
 /// Đời `life` có bộ nhận trong chỉ mục hiện tại không (canvas cùng id và thế hệ, có `on_event`).
 fn listens<Msg>(index: &InputIndex<Msg>, life: &Life) -> bool {
-    receiver(index, None, life).is_some_and(Canvas::listens)
+    receiver(index, &[], life).is_some_and(Canvas::listens)
 }
 
 /// Giao `event` cho bộ nhận của đời `life`: `Some(thông điệp nó trả)` nếu **đã giao**, `None` nếu đời không có bộ nhận.
 /// Dùng cho trạng thái **có được**: người gọi chỉ ghi "đã báo" khi đã giao (ghi sau khi giao, xem `CanvasLife`).
 fn deliver<Msg>(index: &InputIndex<Msg>, life: &Life, event: CanvasEvent) -> Option<Option<Msg>> {
-    receiver(index, None, life)
+    receiver(index, &[], life)
         .filter(|canvas| canvas.listens())
         .map(|canvas| call_receiver(canvas, event))
 }
@@ -4043,11 +4043,11 @@ fn next_size_event<Msg>(
 /// chuyển focus đi nơi khác thì `FocusGained` tới đích **mới**, không tới đích cũ chưa ai báo.
 ///
 /// Mọi so sánh theo **đời** (id và thế hệ): canvas mới cùng id sau khi tổ tiên đổi loại không phải canvas cũ, nên
-/// trạng thái của nó (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của canvas mới. `previous`: chỉ mục của khung
-/// trước khi khung vừa chốt còn thông báo mất trạng thái chờ giao (nơi còn bộ nhận của các đời vừa kết thúc).
+/// trạng thái của nó (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của canvas mới. `previous`: các chỉ mục
+/// đã bị thay khi khung vừa chốt còn thông báo mất trạng thái chờ giao (nơi còn bộ nhận của các đời vừa kết thúc).
 pub(crate) fn next_transition<Msg>(
     index: &InputIndex<Msg>,
-    previous: Option<&InputIndex<Msg>>,
+    previous: &[InputIndex<Msg>],
     runtime: &mut UiRuntime,
     input: &mut InputState,
     host: &mut dyn UiHost,
@@ -4254,7 +4254,7 @@ pub(crate) fn deliver_input<Msg>(
                 .focus
                 .as_ref()
                 .filter(|life| canvas_in_scope(index, &life.id))?;
-            emit_life(index, None, life, CanvasEvent::WindowFocus(*window_focused))
+            emit_life(index, &[], life, CanvasEvent::WindowFocus(*window_focused))
         }
     }
 }

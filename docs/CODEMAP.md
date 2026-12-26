@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 85 tệp test tích hợp (1725 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 85 tệp test tích hợp (1726 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -155,11 +155,11 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `EventScope` L1000, `UiApp` L1096, `UiFrameStats` L471
   - enum: `UiError` L395
-  - fn: `run` L3096
+  - fn: `run` L3099
   - `pub use`: `UiCx` L80, `UiHost` L79
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:86`): `request_redraw` L89, `request_redraw_after` L96, `set_timer_after` L102, `cancel_timer` L107, `invalidate` L112, `proxy` L117, `exit` L124, `window_command` L132, `system_theme` L141, `create_texture` L162, `update_texture` L168, `destroy_texture` L184, `max_texture_dimension` L189, `scale_factor` L194, `viewport` L199, `focused` L207, `event_target` L218, `focus` L250, `focus_next` L272, `focus_prev` L277, `scroll_into_view` L306, `scroll_to_end` L319, `blur` L329, `set_ime_cursor_area` L338, `set_clipboard_text` L347, `selected_text` L354, `select_all_text` L361, `request_clipboard_text` L381
-  - `UiApp` (`src/app.rs:1209`): `new` L1215, `with_draw` L1265, `with_focus_escape` L1275, `app` L1281, `app_mut` L1287, `into_app` L1326, `runtime` L1331, `layout` L1336, `click_count` L1342, `interactive_ids` L1350, `view_count` L1367, `frame_stats` L1373, `last_error` L1441, `settle_error` L1449, `handle` L1456, `post` L2083
+  - `UiApp` (`src/app.rs:1210`): `new` L1216, `with_draw` L1266, `with_focus_escape` L1276, `app` L1282, `app_mut` L1288, `into_app` L1327, `runtime` L1332, `layout` L1337, `click_count` L1343, `interactive_ids` L1351, `view_count` L1368, `frame_stats` L1374, `last_error` L1442, `settle_error` L1450, `handle` L1457, `post` L2084
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:414`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:430`): `source`
@@ -171,8 +171,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostText` (`src/app.rs:661`): `measure`
   - `LayoutText for HostText` (`src/app.rs:667`): `caret_stops`
   - `list::RowHost for HostText` (`src/app.rs:673`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:1195`): `fmt`
-  - `App for UiApp` (`src/app.rs:2979`): `event`
+  - `fmt::Debug for UiApp` (`src/app.rs:1196`): `fmt`
+  - `App for UiApp` (`src/app.rs:2982`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 16
@@ -225,7 +225,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## callback
 
@@ -423,7 +423,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## dispatch
 
@@ -608,7 +608,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## invalidation
 
@@ -783,7 +783,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## paint
 
@@ -973,7 +973,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## shortcuts
 
@@ -1153,7 +1153,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## text_edit
 
@@ -1433,7 +1433,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## widgets::button
 
@@ -1470,7 +1470,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 37 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 55 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## widgets::checkbox
 
@@ -1784,7 +1784,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 16 test)
   - `font_weight.rs` (theo import; 7 test)
   - `scroll_row.rs` (theo import; 17 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## widgets::tabs
 
@@ -1838,7 +1838,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ime_focus.rs` (theo import; 12 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## widgets::text_input
 
@@ -1875,7 +1875,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 59 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## widgets::tooltip
 
@@ -1917,7 +1917,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
   - `variable_list.rs` (theo import; 38 test)
-  - `virtual_rows.rs` (theo import; 6 test)
+  - `virtual_rows.rs` (theo import; 7 test)
 
 ## Ví dụ (`examples/`)
 

@@ -1111,9 +1111,10 @@ pub struct UiApp<A: Ui> {
     /// Hẹn giờ nội bộ của UI (nhấp đúp, và hẹn nội bộ đã huỷ chưa giao): đường huỷ duy nhất `UiTimers::cancel`.
     ui_timers: UiTimers,
     index: InputIndex<A::Msg>,
-    /// Chỉ mục của khung trước, giữ từ lúc chốt khung tới khi mọi thông báo mất trạng thái của các đời vừa kết thúc đã
-    /// giao cho bộ nhận của chúng (ở khung trước).
-    retired: Option<InputIndex<A::Msg>>,
+    /// Các chỉ mục đã bị thay, cũ trước, giữ từ lúc chốt khung tới khi mọi thông báo mất trạng thái của các đời vừa kết thúc
+    /// đã giao cho bộ nhận của chúng. Nhiều hơn một khi một khung vừa dựng lại vừa layout lại (`reveal_caret`): mỗi lần có thể
+    /// kết thúc đời của các canvas khác nhau.
+    retired: Vec<InputIndex<A::Msg>>,
     input: InputState,
     /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (nguồn duy nhất cho hit-test của thanh tab, `dispatch`).
     frames: TabFrames,
@@ -1227,7 +1228,7 @@ where
             dirty: true,
             ui_timers: UiTimers::default(),
             index: InputIndex::default(),
-            retired: None,
+            retired: Vec::new(),
             input: InputState::default(),
             frames: TabFrames::default(),
             present: true,
@@ -1573,7 +1574,7 @@ where
             self.commit_interrupted(host);
             let Some(delivered) = dispatch::next_transition(
                 &self.index,
-                self.retired.as_ref(),
+                &self.retired,
                 &mut self.runtime,
                 &mut self.input,
                 host,
@@ -1599,7 +1600,7 @@ where
         }
         // Chỉ mục của khung trước chỉ còn cần cho thông báo mất trạng thái chưa giao (của các đời vừa kết thúc).
         if !self.runtime.canvas_life().has_farewells() {
-            self.retired = None;
+            self.retired.clear();
         }
     }
 
@@ -2724,7 +2725,7 @@ where
         // Canvas: mất trạng thái của các đời vừa kết thúc tới bộ nhận của khung trước, nên giữ chỉ mục đó tới khi chúng
         // đã giao (`settle`). Một khung mới tới khi thông báo của khung trước nữa còn chờ (chỉ khi lần settle đó chạm giới
         // hạn) thì các thông báo đó không còn bộ nhận: chúng bị bỏ (trạng thái đã xoá).
-        self.retired = Some(std::mem::replace(&mut self.index, built.index));
+        self.retired = vec![std::mem::replace(&mut self.index, built.index)];
         self.laid_out = Some(laid_out);
         self.layout_stale = false;
         self.theme = theme;
@@ -2828,7 +2829,7 @@ where
         dispatch::sync_text_values(&built.index, &mut runtime);
         self.runtime = runtime;
         self.cancel_retired_timers(host);
-        self.retired = Some(std::mem::replace(&mut self.index, built.index));
+        self.retired = vec![std::mem::replace(&mut self.index, built.index)];
         self.laid_out = Some(laid_out);
         self.layout_stale = false;
         self.theme = theme;
@@ -2917,8 +2918,10 @@ where
             // Hàng vừa dựng (ở đây hay trong `build_frame`) có thể chứa ô nhập mới: ô nhận `value` ngay ở khung này, không đợi
             // lần `view` kế tiếp, nếu không nó trống và bỏ phím đầu.
             dispatch::init_text_values(&built.index, &mut self.runtime);
-            // Hàng vừa bỏ có thể chứa canvas: giữ bộ nhận của nó cho thông báo mất trạng thái, như ở `rebuild`.
-            self.retired = Some(std::mem::replace(&mut self.index, built.index));
+            // Hàng vừa bỏ có thể chứa canvas: giữ bộ nhận của nó cho thông báo mất trạng thái, như ở `rebuild`. Thêm vào chứ
+            // không thay: thông báo mà `rebuild` của chính khung này vừa xếp (`reveal_caret`) còn chờ bộ nhận ở chỉ mục trước.
+            self.retired
+                .push(std::mem::replace(&mut self.index, built.index));
         } else {
             // Không đời nào kết thúc. `retired` để nguyên: nó có thể còn thông báo của khung trước chưa giao.
             self.index = built.index;
