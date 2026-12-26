@@ -750,7 +750,7 @@ struct Built<Msg> {
     tree: Option<Element<Msg>>,
     /// Widget bị gỡ hoặc reset trong khung.
     gone: Vec<WidgetId>,
-    /// Lỗi của lần áp thứ hai: khung vẫn được chốt trên lần áp đầu (hợp đồng E3).
+    /// Lỗi không huỷ khung: của lần áp thứ hai, khung chốt trên lần áp đầu (hợp đồng E3); hoặc có danh sách ảo lồng.
     error: Option<UiError>,
 }
 
@@ -925,6 +925,12 @@ fn build_frame<Msg: Clone>(
         .frame_committed(&gone, |id| dispatch::key_target_in_scope(&index, id));
     dispatch::rich_text::sync(&index, runtime);
     dispatch::sync_pointer(&index, runtime, input, host, delta.painted, false);
+    // Danh sách lồng không có hàng: khung vẫn dùng được nên không từ chối, chỉ báo.
+    let error = error.or_else(|| {
+        let last = second.as_ref().map(ResolvedTree::resolve);
+        let last = last.as_ref().and_then(|last| last.as_ref().ok());
+        virtual_list::nested(last.unwrap_or(resolved)).map(UiError::from)
+    });
     runtime.clear_relayout();
     Built {
         layout: tree_layout,
@@ -972,7 +978,7 @@ fn layout_again<Msg: Clone>(
 struct Committed {
     /// Widget bị gỡ hoặc reset trong khung.
     gone: Vec<WidgetId>,
-    /// Lỗi không huỷ khung: lần áp thứ hai bị từ chối, khung chốt trên lần áp đầu.
+    /// Lỗi không huỷ khung (`Built::error`).
     error: Option<UiError>,
 }
 
@@ -1426,6 +1432,9 @@ where
     ///   stays here although the frame was committed (a rebuild frame hitting E3 still counts in
     ///   [`UiFrameStats::rebuilds`]), and visible rows outside the range of the first apply are left empty. The next
     ///   frame runs the normal path: if it needs the faulty range again it errors E1/E2, otherwise the error clears.
+    ///
+    /// A virtual list or table inside a row of another virtual list has no rows. Every frame build that has one reports
+    /// [`VirtualListError::Nested`]; the frame is committed and shown as usual.
     pub fn last_error(&self) -> Option<&UiError> {
         self.last_error.as_ref()
     }

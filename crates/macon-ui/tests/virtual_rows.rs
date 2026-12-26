@@ -1,9 +1,10 @@
 //! Test của widget nằm trong hàng ảo mà **con lăn** vừa dựng hay vừa bỏ (khung chỉ layout lại, không gọi `view`): ô nhập có
-//! chữ và nhận phím ngay, canvas được báo mất trạng thái.
+//! chữ và nhận phím ngay, canvas được báo mất trạng thái, danh sách lồng được báo lỗi.
 //! Thuần CPU: `FakeHost`, bản đo cố định, sự kiện giả.
 
 use std::sync::Arc;
 
+use macon_ui::app::UiError;
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::{Point, Size};
@@ -17,7 +18,7 @@ use macon_ui::widgets::canvas::{Canvas, CanvasEvent};
 use macon_ui::widgets::table::{Table, TableColumn, TableRow};
 use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
-use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
+use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualListError, VirtualRow};
 
 const VIEWPORT: Size = Size {
     width: 300.0,
@@ -228,7 +229,9 @@ impl Ui for Canvases {
 
     fn view(&self) -> Element<Self::Msg> {
         scrolled(200, RowHeight::Fixed(ROW), |i| {
-            let canvas = Canvas::new(|_| DisplayList::new()).on_event(move |e| Some((i, e)));
+            // Không trả lời sự kiện cuộn: trả lời thì có thông điệp, và khung cuộn thành khung dựng lại.
+            let canvas = Canvas::new(|_| DisplayList::new())
+                .on_event(move |e| (!matches!(e, CanvasEvent::Scroll { .. })).then_some((i, e)));
             Element::canvas(canvas)
                 .width(Length::Fixed(100.0))
                 .height(Length::Fixed(ROW))
@@ -245,10 +248,10 @@ fn lost_by_wheel(h: &mut Harness<Canvases>, dy: f32) -> Vec<(usize, CanvasEvent)
         delta: ScrollDelta::Points { x: 0.0, y: -dy },
         position: BESIDE,
     });
-    assert_eq!(h.app().log.len(), from, "con lăn không tới canvas nào");
+    assert_eq!(h.app().log[from..], [], "con lăn chưa phát gì");
     h.send(PlatformEvent::RedrawRequested);
-    let stats = h.ui_app().frame_stats();
-    assert!(h.view_count() <= views + 1, "{stats:?}");
+    // Chỉ thông điệp của các thông báo làm `view` chạy lại, một lần.
+    assert!(h.view_count() <= views + 1, "{:?}", h.app().log);
 
     let lost = |e: &CanvasEvent| {
         matches!(
@@ -288,4 +291,60 @@ fn a_canvas_dragged_while_its_row_is_scrolled_away_hears_that_it_lost_the_captur
     let of = |event| lost.iter().filter(|(i, e)| (*i, e) == (1, &event)).count();
     assert_eq!(of(CanvasEvent::CaptureLost), 1, "{lost:?}");
     assert_eq!(of(CanvasEvent::FocusLost), 1, "{lost:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Danh sách lồng
+// ---------------------------------------------------------------------------------------------
+
+/// Hàng 30 chứa một bảng `inner` hàng.
+struct Nested {
+    inner: usize,
+}
+
+impl Ui for Nested {
+    type Msg = usize;
+
+    fn update(&mut self, inner: usize) {
+        self.inner = inner;
+    }
+
+    fn view(&self) -> Element<usize> {
+        let inner = self.inner;
+        scrolled(200, RowHeight::Fixed(ROW), move |i| {
+            if i != 30 {
+                return Element::label(format!("row {i}"));
+            }
+            let rows = VirtualList::new(inner, RowHeight::Fixed(ROW), key, |i| {
+                VirtualRow::Cells(TableRow::new(key(i), ["cell"], 0))
+            });
+            let columns = vec![TableColumn::fill("Title", 1.0)];
+            Element::table(Table::new(columns, rows, |_| 0)).with_key("table")
+        })
+    }
+}
+
+#[test]
+fn a_list_nested_in_a_row_is_reported_and_the_frame_is_still_shown() {
+    let mut h = Harness::new(Nested { inner: 3 }, VIEWPORT);
+    assert_eq!(h.ui_app().last_error(), None, "hàng 30 chưa dựng");
+    wheel(&mut h, 28.0 * ROW);
+    let nested = in_row(&h, 30, "table").expect("bảng");
+    let is_nested = |h: &Harness<Nested>| match h.ui_app().last_error() {
+        Some(UiError::VirtualList(VirtualListError::Nested { id })) => id.is_descendant_of(&nested),
+        _ => false,
+    };
+    assert!(is_nested(&h), "{:?}", h.ui_app().last_error());
+    let shown = drawn(&h);
+    assert!(shown.contains("row 29") && shown.contains("Title"), "{shown}");
+    // Khung dựng lại báo như khung chỉ cuộn.
+    h.post([4]);
+    assert!(is_nested(&h), "{:?}", h.ui_app().last_error());
+    // Bảng không có hàng thì không thiếu gì.
+    h.post([0]);
+    assert_eq!(h.ui_app().last_error(), None);
+    h.post([3]);
+    assert!(is_nested(&h));
+    wheel(&mut h, -28.0 * ROW);
+    assert_eq!(h.ui_app().last_error(), None, "hàng 30 đã bị bỏ");
 }

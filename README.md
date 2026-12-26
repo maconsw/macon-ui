@@ -170,6 +170,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples):
 ## Known limits
 
 - `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists.
+- A `VirtualList` or `Table` inside a row of another `VirtualList` or `Table` shows no rows; `UiApp::last_error` reports it.
 - A scroll area has one axis: `ScrollView` scrolls vertically and `Element::scroll_row` horizontally; nest them for both. Content added or resized above what the user is reading moves it.
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the column or row resize cursor of the engine (experimental), not yet checked in a real window.
 - `Dock`: the user moves tabs by dragging them or with Ctrl+Shift+Left/Right, Alt+Shift+arrow and Ctrl+Alt+Shift+arrow (to an outer edge of the dock) on a focused tab bar, and the application receives `DockAction::Move`. Some desktops keep Ctrl+Alt+Shift+arrow for themselves; the application can then offer its own command. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.

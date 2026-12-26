@@ -19,3 +19,15 @@ nó trong chỉ mục của khung trước (`UiApp::retired`). `relayout` ghi đ
 
 Nay `relayout` giữ chỉ mục cũ như `rebuild` khi khung có dựng hàng. Khung không dựng hàng thì không đời nào kết thúc, và `retired` để
 nguyên.
+
+## 3. Danh sách ảo lồng luôn trống mà không ai biết
+
+`fill` không đi vào các hàng nó dựng, nên danh sách ảo hay bảng nằm trong hàng của danh sách ảo khác không có hàng. Đây là hành vi có chủ
+ý, tài liệu bảng có ghi, còn `VirtualRow::content` lại nói nhận mọi phần tử.
+
+- Tài liệu của `VirtualRow::content` và `widgets::virtual_list` nêu giới hạn.
+- API cộng thêm: `VirtualListError::Nested { id }` (enum đã `#[non_exhaustive]`). Mọi khung có dựng hay layout lại mà cây có danh sách
+  lồng **có hàng** đều ghi lỗi này vào `UiApp::last_error`; khung vẫn chốt và vẽ. Không dùng `debug_assert!`: bản debug sẽ sập ở app
+  đang chạy được, và chỉ sập khi cuộn tới đúng hàng đó.
+
+Chưa làm: cho phép lồng.
