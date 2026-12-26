@@ -3526,10 +3526,10 @@ fn materialization_bits_new_rows_fresh_list_structure_old_rows_retired() {
     want.push((virtual_row(6), PAINT));
     want.extend((7..12).map(|i| (virtual_row(i), FRESH)));
     assert_eq!(dirty(&app), want);
-    // Gốc, vùng cuộn, danh sách, hàng 2..7 và nhãn giữ đời: so từng nút; 5 hàng mới cấp, 2 hàng cũ gỡ.
+    // Chỉ danh sách và hàng của nó được áp: danh sách và hàng 2..7 giữ đời, so từng nút; 5 hàng mới cấp, 2 hàng cũ gỡ.
     assert_eq!(
         (s.nodes_classified, s.node_allocs, s.nodes_removed),
-        (9, 5, 2)
+        (6, 5, 2)
     );
     assert_eq!(app.runtime().generation(&virtual_row(3)), kept_life);
     for i in 0..2 {
@@ -3583,12 +3583,12 @@ fn a_frame_with_two_applies_ors_bits_and_counts_both() {
     for id in &rows {
         assert_eq!(bits[id], FRESH, "{id}");
     }
-    // Lần đầu: gốc, vùng cuộn, danh sách, bảy hàng đầu, nhãn (11 nút, đều giữ đời). Lần hai: bốn nút ngoài hàng giữ đời,
-    // cộng mười hàng mới; bảy hàng đầu bị gỡ.
-    assert_eq!(s.nodes_reconciled, 11 + 14);
+    // Lần đầu: gốc, vùng cuộn, danh sách, bảy hàng đầu, nhãn (11 nút, đều giữ đời). Lần hai: chỉ danh sách (giữ đời)
+    // và mười hàng mới; bảy hàng đầu bị gỡ.
+    assert_eq!(s.nodes_reconciled, 11 + 11);
     assert_eq!(
         (s.nodes_classified, s.node_allocs, s.nodes_removed),
-        (11 + 4, 10, 7)
+        (11 + 1, 10, 7)
     );
 }
 

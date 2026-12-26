@@ -114,15 +114,25 @@ pub(crate) fn elements<Msg>(root: &Element<Msg>) -> impl Iterator<Item = &Elemen
     Preorder::new(root)
 }
 
-/// Duyệt trước cây `root` (ngăn xếp tường minh, không đệ quy), gán id theo quy tắc ở đầu module và gọi `visit(id,
-/// phần tử, chỉ số của cha theo thứ tự duyệt)` cho từng phần tử. Trùng khoá thì dừng ngay với lỗi (nơi gọi bỏ những gì
-/// đã thăm). Nơi định nghĩa id **duy nhất** (`resolve_ids`, `resolve_elements`, `ResolvedTree` đều đi qua đây).
+/// [`walk_from`] cho cả cây `root`.
 fn walk<'e, Msg>(
     root: &'e Element<Msg>,
+    visit: impl FnMut(WidgetId, &'e Element<Msg>, Option<usize>),
+) -> Result<(), ReconcileError> {
+    walk_from(root, WidgetId::root(), visit)
+}
+
+/// Duyệt trước cây con `top` có id `id` (ngăn xếp tường minh, không đệ quy), gán id theo quy tắc ở đầu module và gọi `visit(id,
+/// phần tử, chỉ số của cha theo thứ tự duyệt)` cho từng phần tử, `top` có chỉ số 0 và không có cha. Trùng khoá thì dừng ngay với
+/// lỗi (nơi gọi bỏ những gì đã thăm). Nơi định nghĩa id **duy nhất** (`resolve_ids`, `resolve_elements`, `ResolvedTree`,
+/// `ResolvedIds::refill` đều đi qua đây).
+fn walk_from<'e, Msg>(
+    top: &'e Element<Msg>,
+    id: WidgetId,
     mut visit: impl FnMut(WidgetId, &'e Element<Msg>, Option<usize>),
 ) -> Result<(), ReconcileError> {
     let mut count = 0usize;
-    let mut stack = vec![(root, WidgetId::root(), None)];
+    let mut stack = vec![(top, id, None)];
     while let Some((element, id, parent)) = stack.pop() {
         let here = count;
         count += 1;
@@ -225,10 +235,73 @@ impl ResolvedIds {
             parents: self.parents,
         }
     }
+
+    /// Đưa id về đúng `tree`, cây của các id này sau khi `rows` bị thay ([`OldRows::replace`]): chỉ gán id cho hàng mới, phần còn lại
+    /// giữ nguyên. Trả đoạn của từng danh sách, theo thứ tự cây. Trùng khoá trong hàng mới thì trả lỗi và không đổi gì.
+    pub(crate) fn refill<Msg>(
+        &mut self,
+        tree: &Element<Msg>,
+        rows: &OldRows<Msg>,
+    ) -> Result<Vec<RowSpan>, ReconcileError> {
+        // Duyệt cây như trước khi thay hàng, để vị trí khớp với các id đang giữ.
+        let before = Preorder {
+            stack: vec![tree],
+            rows: Some(rows),
+        };
+        let lists = before
+            .enumerate()
+            .filter(|(_, element)| rows.replaced(element).is_some());
+        let mut filled = Vec::with_capacity(rows.0.len());
+        for (at, list) in lists.take(rows.0.len()) {
+            let mut widgets = Vec::new();
+            let mut parents = Vec::new();
+            walk_from(list, self.widgets[at].id.clone(), |id, element, parent| {
+                // Danh sách đã có id.
+                if let Some(parent) = parent {
+                    let tag = element.tag();
+                    widgets.push(ResolvedWidget { id, tag });
+                    parents.push(Some(at + parent));
+                }
+            })?;
+            filled.push((at, widgets, parents));
+        }
+        let mut spans = Vec::with_capacity(filled.len());
+        // Từ cuối lên, để vị trí của các danh sách phía trước còn đúng.
+        for (list, widgets, parents) in filled.into_iter().rev() {
+            let first = list + 1;
+            let inside = |parent: &Option<usize>| parent.is_some_and(|parent| parent >= list);
+            let old = self.parents[first..]
+                .iter()
+                .take_while(|p| inside(p))
+                .count();
+            let new = widgets.len();
+            for parent in self.parents[first + old..].iter_mut().flatten() {
+                if *parent > list {
+                    *parent = *parent - old + new;
+                }
+            }
+            drop(self.widgets.splice(first..first + old, widgets));
+            drop(self.parents.splice(first..first + old, parents));
+            spans.push(RowSpan { list, old, new });
+        }
+        spans.reverse();
+        Ok(spans)
+    }
+}
+
+/// Đoạn con (thứ tự duyệt trước) của một danh sách ảo vừa được thay hàng, cho [`UiRuntime::apply_rows`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RowSpan {
+    /// Vị trí của danh sách trong cây **cũ**; các con cháu của nó nằm ngay sau.
+    list: usize,
+    /// Số con cháu trước khi thay.
+    old: usize,
+    /// Số con cháu sau khi thay.
+    new: usize,
 }
 
 /// Con cũ của các danh sách ảo vừa được thay hàng **ngay trên cây** (`virtual_list::fill`): để so với hàng mới lúc áp
-/// ([`OldTree`]), hay để hoàn tác khi hàng mới bị từ chối. Danh sách được nhận ra bằng địa chỉ của phần tử, đúng chừng nào cây chưa bị
+/// ([`UiRuntime::apply_rows`]), hay để hoàn tác khi hàng mới bị từ chối. Danh sách được nhận ra bằng địa chỉ của phần tử, đúng chừng nào cây chưa bị
 /// đổi hay chuyển chỗ; địa chỉ chỉ dùng để so.
 #[derive(Debug)]
 pub(crate) struct OldRows<Msg>(Vec<(*const Element<Msg>, Vec<Element<Msg>>)>);
@@ -270,35 +343,6 @@ impl<Msg> OldRows<Msg> {
     }
 }
 
-/// Cây của lần áp trước, cho [`UiRuntime::apply`].
-#[derive(Debug)]
-pub(crate) struct OldTree<'e, Msg> {
-    root: &'e Element<Msg>,
-    rows: Option<&'e OldRows<Msg>>,
-}
-
-impl<'e, Msg> OldTree<'e, Msg> {
-    /// Một cây riêng, còn nguyên.
-    pub(crate) fn whole(root: &'e Element<Msg>) -> Self {
-        Self { root, rows: None }
-    }
-
-    /// Chính cây đang áp, trước khi các hàng `rows` của nó bị thay.
-    pub(crate) fn before(root: &'e Element<Msg>, rows: &'e OldRows<Msg>) -> Self {
-        Self {
-            root,
-            rows: Some(rows),
-        }
-    }
-
-    fn preorder(&self) -> Preorder<'e, Msg> {
-        Preorder {
-            stack: vec![self.root],
-            rows: self.rows,
-        }
-    }
-}
-
 /// Các phần tử của cây theo thứ tự duyệt trước, từng phần tử một, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi
 /// đẩy con của nó theo thứ tự ngược), nhưng không gán id (không cấp phát `WidgetId`): phần tử thứ `i` là phần tử của
 /// widget thứ `i` mà `walk` đã thăm trên cùng cây.
@@ -306,7 +350,7 @@ impl<'e, Msg> OldTree<'e, Msg> {
 /// Cấp phát: chỉ ngăn xếp duyệt (`vec![root]`, lớn lên tới số phần tử chờ thăm lớn nhất); không thu danh sách.
 struct Preorder<'e, Msg> {
     stack: Vec<&'e Element<Msg>>,
-    /// Duyệt cây như trước khi các hàng này bị thay ([`OldTree`]).
+    /// Duyệt cây như trước khi các hàng này bị thay ([`ResolvedIds::refill`]).
     rows: Option<&'e OldRows<Msg>>,
 }
 
@@ -340,7 +384,7 @@ impl<'e, Msg> Iterator for Preorder<'e, Msg> {
 /// (nút dời chỗ: chèn, xoá hay đổi thứ tự phía trước nó) thì thu cả cây cũ một lần (`Indexed`) và tra theo chỉ số từ đó.
 enum OldElements<'e, Msg> {
     Walk {
-        tree: OldTree<'e, Msg>,
+        tree: &'e Element<Msg>,
         rest: Preorder<'e, Msg>,
         /// Phần tử cũ ở vị trí hiện tại; `None` khi cây cũ đã hết.
         here: Option<&'e Element<Msg>>,
@@ -351,9 +395,9 @@ enum OldElements<'e, Msg> {
 }
 
 impl<'e, Msg> OldElements<'e, Msg> {
-    fn new(tree: OldTree<'e, Msg>) -> Self {
+    fn new(tree: &'e Element<Msg>) -> Self {
         Self::Walk {
-            rest: tree.preorder(),
+            rest: Preorder::new(tree),
             tree,
             here: None,
             seen: 0,
@@ -377,7 +421,7 @@ impl<'e, Msg> OldElements<'e, Msg> {
             Self::Walk { here, .. } if pos == i => *here,
             Self::Walk { tree, .. } => {
                 let mut all = Vec::with_capacity(capacity);
-                all.extend(tree.preorder());
+                all.extend(Preorder::new(tree));
                 let found = all.get(pos).copied();
                 *self = Self::Indexed(all);
                 found
@@ -591,6 +635,8 @@ pub struct UiRuntime {
     /// Khung bit hiện tại: tăng ở `begin_frame_bits` (mỗi khung của `UiApp`, mỗi `reconcile` công khai); bit của nút
     /// thuộc khung khác coi như rỗng.
     bits_frame: u64,
+    /// Số nút mà lần áp gần nhất đã xét (`UiFrameStats::nodes_reconciled`).
+    reconciled: u64,
     /// Số nút giữ đời được so bằng `invalidation::classify` ở lần áp gần nhất (`UiFrameStats::nodes_classified`).
     classified: u64,
     /// `NodeId` của các đời kết thúc (gỡ, hoặc đời cũ của nút bị đặt lại) trong khung bit hiện tại, theo thứ tự thu hồi.
@@ -698,7 +744,7 @@ impl UiRuntime {
         old: Option<&Element<Msg>>,
     ) -> Result<ReconcileReport, ReconcileError> {
         let resolved = ResolvedTree::resolve(root)?;
-        Ok(self.apply(&resolved, old.map(OldTree::whole)))
+        Ok(self.apply(&resolved, old))
     }
 
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
@@ -720,7 +766,7 @@ impl UiRuntime {
     pub(crate) fn apply<Msg>(
         &mut self,
         tree: &ResolvedTree<'_, Msg>,
-        old: Option<OldTree<'_, Msg>>,
+        old: Option<&Element<Msg>>,
     ) -> ReconcileReport {
         let mut report = ReconcileReport::default();
         let widgets = tree.widgets();
@@ -728,35 +774,17 @@ impl UiRuntime {
         // Chỉ ô đang focus có thể đang soạn; đọc trước khi nút bị gỡ hay đặt lại.
         let composing = self.focus.as_ref().and_then(|id| self.composition_of(id));
         // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so
-        // (`reconcile` công khai không có). Đường layout lại do cuộn không đi qua `apply`, trừ (từ U-VIRTUAL-LIST) khung
-        // cuộn phải vật chất hoá hàng mới của danh sách ảo: khung đó `apply` với cây đã áp lần trước làm cây cũ.
+        // (`reconcile` công khai không có). Khung cuộn không đi qua đây: hàng mới của danh sách ảo được áp bằng `apply_rows`.
         let mut after = old.is_some().then(|| Preorder::new(tree.root()));
-        let replaced = old.as_ref().and_then(|old| old.rows);
         let mut before = old.map(OldElements::new);
         self.classified = 0;
+        self.reconciled = widgets.len() as u64;
         self.epoch += 1;
-        let epoch = self.epoch;
         let frame = self.bits_frame;
         let mut found = std::mem::take(&mut self.scratch_found);
-        found.clear();
-        for widget in widgets {
-            let hit = self.index.get(&widget.id).copied();
-            let live = hit.and_then(|node| self.nodes.get_mut(node).map(|n| (node, n)));
-            found.push(live.map(|(node, n)| {
-                n.seen = epoch;
-                node
-            }));
-        }
+        self.find_live(widgets, &mut found);
         let mut order = std::mem::take(&mut self.order);
-        for &node in &order {
-            if self.nodes.get(node).is_some_and(|n| n.seen != epoch)
-                && let Some(gone) = self.nodes.remove(node)
-            {
-                self.index.remove(&gone.id);
-                self.retired_nodes.push(node);
-                report.removed.push(gone.id);
-            }
-        }
+        self.remove_unseen(&order, &mut report);
         order.clear();
         // Duyệt trước: cha được xử lý trước con, nên cha đã bị đặt lại thì con thấy ngay qua `reset`.
         let mut reset = std::mem::take(&mut self.scratch_reset);
@@ -768,57 +796,16 @@ impl UiRuntime {
             }
             let element = after.as_mut().and_then(Iterator::next);
             let parent_reset = tree.parents[i].is_some_and(|parent| reset[parent]);
-            let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag, n.pos)));
-            let node = match kept {
-                Some((node, tag, pos)) if tag == widget.tag && !parent_reset => {
-                    // Phần tử cũ của nút: vị trí của nó trong cây đã áp lần trước.
-                    let pair = before
-                        .as_mut()
-                        .and_then(|elements| elements.at(pos, i, before_len))
-                        .filter(|old| old.tag() == widget.tag)
-                        .zip(element);
-                    let bits = match pair {
-                        Some((old, new)) => {
-                            self.classified += 1;
-                            let mut bits = classify(old, new);
-                            // Danh sách vừa được thay hàng tại chỗ: `old` chính là `new`, nên con cũ phải lấy từ `replaced`.
-                            if let Some(rows) = replaced.and_then(|rows| rows.replaced(old))
-                                && !same_child_keys(rows, new.children())
-                            {
-                                bits |= Invalidation::STRUCTURE;
-                            }
-                            // Lượt sửa khi cây cũ khác số nút (sau vòng lặp) dựa vào điều này.
-                            debug_assert!(FRESH.contains(bits), "classify ngoài FRESH: {bits:?}");
-                            bits
-                        }
-                        None => FRESH,
-                    };
-                    if let Some(n) = self.nodes.get_mut(node) {
-                        n.mark(frame, bits);
-                        n.pos = i;
-                    }
-                    node
-                }
-                Some((old, _, _)) => {
-                    let fresh = match self.nodes.remove(old) {
-                        Some(ended) => {
-                            self.retired_nodes.push(old);
-                            self.new_node(ended.id, widget.tag, i)
-                        }
-                        None => self.new_node(widget.id.clone(), widget.tag, i),
-                    };
-                    self.index.insert(widget.id.clone(), fresh);
-                    reset[i] = true;
-                    report.reset.push(widget.id.clone());
-                    fresh
-                }
-                None => {
-                    let fresh = self.new_node(widget.id.clone(), widget.tag, i);
-                    self.index.insert(widget.id.clone(), fresh);
-                    report.added.push(widget.id.clone());
-                    fresh
-                }
-            };
+            let (node, was) = self.place(widget, found[i], i, parent_reset, &mut report);
+            reset[i] = was.is_none();
+            if let Some(pos) = was {
+                // Phần tử cũ của nút: vị trí của nó trong cây đã áp lần trước.
+                let pair = before
+                    .as_mut()
+                    .and_then(|elements| elements.at(pos, i, before_len))
+                    .zip(element);
+                self.classify_kept(node, pair);
+            }
             order.push(node);
         }
         // Cây cũ không khớp lần áp trước (khác số nút): nút giữ đời nhận `FRESH` và không được tính là đã phân loại. Số nút
@@ -836,6 +823,172 @@ impl UiRuntime {
         self.order = order;
         self.scratch_found = found;
         self.scratch_reset = reset;
+        self.end_lives(&mut report, composing);
+        report
+    }
+
+    /// Như [`apply`](Self::apply) khi cây mới chỉ khác cây của lần áp trước ở hàng của vài danh sách ảo, vừa được thay ngay trên cây
+    /// (`rows`: hàng cũ; `spans`: đoạn của từng danh sách, từ [`ResolvedIds::refill`]). Kết quả giống `apply` với cây cũ, nhưng chỉ
+    /// xét các danh sách đó và con cháu của chúng: phần còn lại của cây là chính nó, nên không nút nào ở đó đổi đời hay nhận bit. Nút
+    /// đứng sau hàng chỉ được ghi lại vị trí (`Node::pos`), khi số hàng đổi.
+    pub(crate) fn apply_rows<Msg>(
+        &mut self,
+        tree: &ResolvedTree<'_, Msg>,
+        rows: &OldRows<Msg>,
+        spans: &[RowSpan],
+    ) -> ReconcileReport {
+        let old_rows: usize = spans.iter().map(|span| span.old).sum();
+        let new_rows: usize = spans.iter().map(|span| span.new).sum();
+        if self.order.len() + new_rows != tree.widgets().len() + old_rows {
+            debug_assert!(false, "cây không phải cây của lần áp trước");
+            return self.apply(tree, None);
+        }
+        let mut report = ReconcileReport::default();
+        let composing = self.focus.as_ref().and_then(|id| self.composition_of(id));
+        self.classified = 0;
+        self.reconciled = (spans.len() + new_rows) as u64;
+        self.epoch += 1;
+        let frame = self.bits_frame;
+        let mut found = std::mem::take(&mut self.scratch_found);
+        let mut reset = std::mem::take(&mut self.scratch_reset);
+        let mut order = std::mem::take(&mut self.order);
+        let lists = elements(tree.root())
+            .filter_map(|element| rows.replaced(element).map(|old| (element, old)));
+        // Số con cháu mới và cũ của các danh sách đã xét: `order` tới đây đã theo cây mới.
+        let (mut gained, mut lost) = (0, 0);
+        for (span, (list, old)) in spans.iter().zip(lists) {
+            let at = span.list + gained - lost;
+            let first = at + 1;
+            let widgets = &tree.widgets()[first..first + span.new];
+            self.find_live(widgets, &mut found);
+            self.remove_unseen(&order[first..first + span.old], &mut report);
+            let before: Vec<_> = old.iter().flat_map(elements).collect();
+            let after = list.children().iter().flat_map(elements);
+            reset.clear();
+            reset.resize(span.new, false);
+            let mut nodes = Vec::with_capacity(span.new);
+            for (i, (widget, element)) in widgets.iter().zip(after).enumerate() {
+                // Danh sách giữ đời, nên hàng (cha là danh sách) không bị đặt lại theo cha.
+                let parent = tree.parents[first + i].and_then(|parent| parent.checked_sub(first));
+                let parent_reset = parent.is_some_and(|parent| reset[parent]);
+                let (node, was) =
+                    self.place(widget, found[i], first + i, parent_reset, &mut report);
+                reset[i] = was.is_none();
+                if let Some(pos) = was {
+                    let old = pos.checked_sub(span.list + 1).and_then(|i| before.get(i));
+                    self.classify_kept(node, old.map(|old| (*old, element)));
+                }
+                nodes.push(node);
+            }
+            drop(order.splice(first..first + span.old, nodes));
+            // Của chính danh sách, chỉ dãy con có thể đổi.
+            self.classified += 1;
+            if !same_child_keys(old, list.children())
+                && let Some(n) = self.nodes.get_mut(order[at])
+            {
+                n.mark(frame, Invalidation::STRUCTURE);
+            }
+            gained += span.new;
+            lost += span.old;
+        }
+        if spans.iter().any(|span| span.old != span.new) {
+            let first = spans.first().map_or(0, |span| span.list);
+            for (i, &node) in order.iter().enumerate().skip(first) {
+                if let Some(n) = self.nodes.get_mut(node) {
+                    n.pos = i;
+                }
+            }
+        }
+        self.order = order;
+        self.scratch_found = found;
+        self.scratch_reset = reset;
+        self.end_lives(&mut report, composing);
+        report
+    }
+
+    /// Lượt (1) của [`apply`](Self::apply): nút đang có của từng widget vào `found`, và đánh dấu chúng được thấy ở lần áp này.
+    fn find_live(&mut self, widgets: &[ResolvedWidget], found: &mut Vec<Option<NodeId>>) {
+        found.clear();
+        for widget in widgets {
+            let hit = self.index.get(&widget.id).copied();
+            let live = hit.and_then(|node| self.nodes.get_mut(node).map(|n| (node, n)));
+            found.push(live.map(|(node, n)| {
+                n.seen = self.epoch;
+                node
+            }));
+        }
+    }
+
+    /// Lượt (2) của [`apply`](Self::apply): gỡ các nút của `nodes` không được thấy ở lần áp này.
+    fn remove_unseen(&mut self, nodes: &[NodeId], report: &mut ReconcileReport) {
+        for &node in nodes {
+            if self.nodes.get(node).is_some_and(|n| n.seen != self.epoch)
+                && let Some(gone) = self.nodes.remove(node)
+            {
+                self.index.remove(&gone.id);
+                self.retired_nodes.push(node);
+                report.removed.push(gone.id);
+            }
+        }
+    }
+
+    /// Lượt (3) của [`apply`](Self::apply) cho một widget ở vị trí `pos`, `found` là nút đang có của nó: giữ, đặt lại hay thêm nút.
+    /// Trả nút, và vị trí của nó trong cây cũ nếu nó giữ đời.
+    fn place(
+        &mut self,
+        widget: &ResolvedWidget,
+        found: Option<NodeId>,
+        pos: usize,
+        parent_reset: bool,
+        report: &mut ReconcileReport,
+    ) -> (NodeId, Option<usize>) {
+        if let Some(node) = found
+            && let Some(n) = self.nodes.get_mut(node)
+            && n.tag == widget.tag
+            && !parent_reset
+        {
+            return (node, Some(std::mem::replace(&mut n.pos, pos)));
+        }
+        let ended = found.and_then(|node| self.nodes.remove(node).map(|ended| (node, ended)));
+        let fresh = match ended {
+            Some((node, ended)) => {
+                self.retired_nodes.push(node);
+                report.reset.push(widget.id.clone());
+                self.new_node(ended.id, widget.tag, pos)
+            }
+            None => {
+                report.added.push(widget.id.clone());
+                self.new_node(widget.id.clone(), widget.tag, pos)
+            }
+        };
+        self.index.insert(widget.id.clone(), fresh);
+        (fresh, None)
+    }
+
+    /// Đánh dấu bit cho nút giữ đời `node` theo phần tử cũ và mới của nó; không có, hay phần tử cũ khác loại với nút, thì `FRESH`.
+    fn classify_kept<Msg>(&mut self, node: NodeId, pair: Option<(&Element<Msg>, &Element<Msg>)>) {
+        let frame = self.bits_frame;
+        let Some(n) = self.nodes.get_mut(node) else {
+            return;
+        };
+        let bits = match pair.filter(|(old, _)| old.tag() == n.tag) {
+            Some((old, new)) => {
+                self.classified += 1;
+                classify(old, new)
+            }
+            None => FRESH,
+        };
+        // Lượt sửa của `apply` khi cây cũ khác số nút dựa vào điều này.
+        debug_assert!(FRESH.contains(bits), "classify ngoài FRESH: {bits:?}");
+        n.mark(frame, bits);
+    }
+
+    /// Cuối một lần áp: dọn mọi thứ gắn với các đời vừa kết thúc trong `report`. `composing`: phiên soạn của ô focus lúc đầu lần áp.
+    fn end_lives(
+        &mut self,
+        report: &mut ReconcileReport,
+        composing: Option<(crate::widget_state::canvas::Life, String)>,
+    ) {
         let mut gone: Vec<WidgetId> = report
             .removed
             .iter()
@@ -864,7 +1017,6 @@ impl UiRuntime {
             report.focus_cleared = self.focus.take();
             self.interrupted.0.extend(composing);
         }
-        report
     }
 
     /// Cấp một đời nút mới cho `id` ở vị trí `pos` của cây đang áp (state mặc định, thế hệ đời mới, băm khoá segment
@@ -894,6 +1046,11 @@ impl UiRuntime {
     pub(crate) fn begin_frame_bits(&mut self) {
         self.bits_frame += 1;
         self.retired_nodes.clear();
+    }
+
+    /// Số nút mà lần áp gần nhất đã xét.
+    pub(crate) fn reconciled(&self) -> u64 {
+        self.reconciled
     }
 
     /// Số nút giữ đời được so bằng `invalidation::classify` ở lần áp gần nhất.
@@ -1807,6 +1964,152 @@ mod tests {
         rt.materialized(&id, 5..20, grid, 0);
         rt.reconcile(&El::column(vec![])).unwrap();
         assert_eq!(rt.virtual_state(&id), None, "bị gỡ");
+    }
+
+    /// Hàng ngẫu nhiên: khoá, loại, thứ tự và con đều đổi giữa các lần; đôi khi trùng khoá.
+    fn random_rows(below: &mut impl FnMut(usize) -> usize) -> Vec<El> {
+        let mut keys: Vec<usize> = (0..7).collect();
+        for i in (1..keys.len()).rev() {
+            keys.swap(i, below(i + 1));
+        }
+        keys.truncate(below(7));
+        if below(12) == 0 && !keys.is_empty() {
+            keys.push(keys[0]);
+        }
+        let mut row = |k: usize| {
+            let text = format!("{}", below(2));
+            let element = match below(4) {
+                0 => El::button(text, ()),
+                1 => El::label(text),
+                _ => {
+                    let cells =
+                        (0..below(3)).map(|i| El::label(text.clone()).with_key(i.to_string()));
+                    El::column(vec![El::row(cells.collect()), El::label("x")])
+                }
+            };
+            // Vài hàng không khoá: id theo vị trí.
+            if k == 6 {
+                element
+            } else {
+                element.with_key(k.to_string())
+            }
+        };
+        keys.into_iter().map(&mut row).collect()
+    }
+
+    /// Thay con của vài danh sách ảo của `tree`.
+    fn replace_rows(tree: &mut El, below: &mut impl FnMut(usize) -> usize) -> OldRows<()> {
+        let mut old = OldRows::new();
+        let mut stack = vec![tree];
+        while let Some(element) = stack.pop() {
+            if matches!(element.kind(), ElementKind::VirtualList(_)) {
+                if below(3) > 0 {
+                    old.replace(element, random_rows(below));
+                }
+            } else {
+                stack.extend(element.children_mut().iter_mut().rev());
+            }
+        }
+        old
+    }
+
+    /// `apply_rows` so với `apply` cả cây trên bản sao của cây cũ: cùng báo cáo, state, đời, thứ tự, vị trí và bit của mọi nút; id sau
+    /// `refill` bằng id phân giải lại từ đầu. Xen kẽ có lần áp cả cây với phần ngoài danh sách đổi, dựa vào vị trí mà `apply_rows` ghi.
+    #[test]
+    fn applying_only_the_replaced_rows_equals_applying_the_whole_tree() {
+        use crate::components::kinds::virtual_list::{RowHeight, VirtualList, VirtualRow};
+        let list = || {
+            let key = |i: usize| Key::new(i.to_string());
+            let row = move |i: usize| VirtualRow::content(key(i), El::label("r"));
+            El::virtual_list(VirtualList::new(9, RowHeight::Fixed(10.0), key, row))
+        };
+        let (a, b, c) = (list(), list(), list());
+        let view = |extra: usize| {
+            let mut children: Vec<El> = (0..extra).map(|i| El::label(i.to_string())).collect();
+            children.extend([
+                El::scroll_view(vec![a.clone()]).with_key("a"),
+                El::column(vec![El::button("b", ()), b.clone(), El::label("sau")]).with_key("b"),
+                c.clone().with_key("c"),
+                El::label("chân").with_key("chân"),
+            ]);
+            El::column(children)
+        };
+        let (mut rejected, mut kept, mut reset, mut unfocused) = (0, 0, 0, 0);
+        for seed in 1..=60u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut below = |n: usize| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                usize::try_from((state >> 33) % n as u64).unwrap()
+            };
+            let mut tree = view(1);
+            let (mut whole, mut part) = (UiRuntime::new(), UiRuntime::new());
+            whole.reconcile(&tree).unwrap();
+            part.reconcile(&tree).unwrap();
+            for step in 0..25 {
+                let ctx = format!("hạt {seed} bước {step}");
+                let before = tree.clone();
+                whole.begin_frame_bits();
+                part.begin_frame_bits();
+                let (want, got) = if below(4) == 0 {
+                    tree = view(below(3));
+                    let resolved = ResolvedTree::resolve(&tree).unwrap();
+                    let want = whole.apply(&resolved, Some(&before));
+                    (want, part.apply(&resolved, Some(&before)))
+                } else {
+                    let mut ids = ResolvedTree::resolve(&tree).unwrap().into_ids();
+                    let old = replace_rows(&mut tree, &mut below);
+                    let filled = ids.refill(&tree, &old);
+                    let spans = match (filled, ResolvedTree::resolve(&tree)) {
+                        (Ok(spans), Ok(_)) => spans,
+                        (Err(got), Err(want)) => {
+                            assert_eq!(got, want, "{ctx}");
+                            old.restore(&mut tree);
+                            assert_eq!(ids.widgets, resolve_ids(&tree).unwrap(), "{ctx}");
+                            rejected += 1;
+                            continue;
+                        }
+                        (got, want) => panic!("{ctx}: {got:?}, {:?}", want.err()),
+                    };
+                    let resolved = ResolvedTree::resolve(&tree).unwrap();
+                    assert_eq!(ids.widgets, resolved.widgets, "{ctx}");
+                    assert_eq!(ids.parents, resolved.parents, "{ctx}");
+                    let want = whole.apply(&resolved, Some(&before));
+                    let got = part.apply_rows(&ids.of(&tree), &old, &spans);
+                    let rows: usize = spans.iter().map(|span| span.new + 1).sum();
+                    assert_eq!(part.reconciled(), rows as u64, "{ctx}");
+                    kept += usize::from(part.classified() > spans.len() as u64);
+                    (want, got)
+                };
+                assert_eq!(got, want, "{ctx}");
+                reset += got.reset.len();
+                unfocused += usize::from(got.focus_cleared.is_some());
+                assert_eq!(part.fingerprint(), whole.fingerprint(), "{ctx}");
+                assert_eq!(part.check_nodes(), Ok(()), "{ctx}");
+                let nodes = |runtime: &UiRuntime| -> Vec<_> {
+                    let nodes = runtime.order.iter().enumerate();
+                    nodes
+                        .map(|(i, &node)| {
+                            let n = runtime.nodes.get(node).unwrap();
+                            assert_eq!(n.pos, i, "{ctx}: {}", n.id);
+                            (n.id.clone(), n.tag, runtime.invalidation(node))
+                        })
+                        .collect()
+                };
+                assert_eq!(nodes(&part), nodes(&whole), "{ctx}");
+                // Focus và hover vào nút bất kỳ, để lần sau có thể mất.
+                let order = whole.tree_order();
+                let (focus, hover) = (&order[below(order.len())], &order[below(order.len())]);
+                for runtime in [&mut whole, &mut part] {
+                    runtime.set_focus(Some(focus.clone()));
+                    runtime.set_hover(Some(hover.clone()));
+                }
+            }
+        }
+        for seen in [rejected, kept, reset, unfocused] {
+            assert!(seen > 20, "{rejected} {kept} {reset} {unfocused}");
+        }
     }
 
     #[test]

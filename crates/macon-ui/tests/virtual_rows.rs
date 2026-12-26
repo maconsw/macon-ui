@@ -457,8 +457,9 @@ impl Clone for Counted {
     }
 }
 
-/// Một danh sách cạnh `BUTTONS` nút không liên quan.
+/// Một danh sách cạnh `buttons` nút không liên quan.
 struct Beside {
+    buttons: usize,
     height: RowHeight,
     copies: Arc<AtomicUsize>,
 }
@@ -471,7 +472,7 @@ impl Ui for Beside {
     fn update(&mut self, _: Counted) {}
 
     fn view(&self) -> Element<Counted> {
-        let buttons = (0..BUTTONS)
+        let buttons = (0..self.buttons)
             .map(|i| Element::button(format!("{i}"), Counted(Arc::clone(&self.copies))))
             .collect();
         let list = scrolled(500, self.height, |i| Element::label(format!("row {i}")));
@@ -491,6 +492,7 @@ fn building_rows_by_scrolling_does_not_copy_the_rest_of_the_tree() {
     for height in [RowHeight::Fixed(ROW), RowHeight::Estimated(400.0)] {
         let copies = Arc::new(AtomicUsize::new(0));
         let app = Beside {
+            buttons: BUTTONS,
             height,
             copies: Arc::clone(&copies),
         };
@@ -512,5 +514,38 @@ fn building_rows_by_scrolling_does_not_copy_the_rest_of_the_tree() {
         }
         let measured = matches!(height, RowHeight::Estimated(_));
         assert_eq!(applies > 1, measured, "{height:?}: nhánh dựng thêm hàng");
+    }
+}
+
+/// Khung cuộn dựng hàng mới chỉ áp danh sách và các hàng của nó: số nút được áp và được so không đổi theo số nút ngoài danh sách.
+#[test]
+fn building_rows_by_scrolling_applies_only_the_list_and_its_rows() {
+    for height in [RowHeight::Fixed(ROW), RowHeight::Estimated(400.0)] {
+        let frames = |buttons: usize| {
+            let app = Beside {
+                buttons,
+                height,
+                copies: Arc::default(),
+            };
+            let mut h = Harness::new(app, VIEWPORT);
+            // Lăn xuống rồi lăn lên: dải hàng dài ra và ngắn lại.
+            let steps = [1_000.0, 1_000.0, 90.0, -2_000.0, 1_000.0];
+            steps.map(|dy| {
+                wheel(&mut h, dy);
+                assert_eq!(h.ui_app().last_error(), None);
+                let s = h.ui_app().frame_stats();
+                assert_eq!(s.view_calls, 0, "chỉ cuộn");
+                (
+                    s.applies,
+                    s.nodes_reconciled,
+                    s.nodes_classified,
+                    s.node_allocs,
+                    s.nodes_removed,
+                )
+            })
+        };
+        let few = frames(1);
+        assert!(few.iter().any(|f| f.0 > 0 && f.3 > 0), "{few:?}");
+        assert_eq!(few, frames(500), "{height:?}");
     }
 }

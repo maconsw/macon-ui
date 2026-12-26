@@ -57,8 +57,8 @@ use crate::layouts::{
 };
 use crate::paint::{PaintError, PaintInput, paint_measured};
 use crate::runtime::{
-    EventFlow, KeyPress, OldRows, OldTree, ReconcileError, ReconcileReport, ResolvedIds,
-    ResolvedTree, Ui, UiRuntime,
+    EventFlow, KeyPress, OldRows, ReconcileError, ReconcileReport, ResolvedIds, ResolvedTree,
+    RowSpan, Ui, UiRuntime,
 };
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
@@ -551,10 +551,11 @@ pub struct UiFrameStats {
     /// (E3, see [`UiApp::last_error`]) is still 1: the frame is committed on the first apply.
     pub rebuilds: u64,
     /// Number of tree widgets that `reconcile` applied, summed over **every apply** of the frame (`applies`): the
-    /// rebuild's apply, and the apply a virtual list needs to build new rows, even in a scroll-only frame that does not
-    /// call `view` (dragging the thumb far: `applies` 1, `view_calls` 0, this field equals the widget count of the
-    /// expanded tree). 0 when the frame applied nothing: repaint only, relayout only where existing rows still cover
-    /// the viewport, or an error before apply (E1, E2). The next three fields also count per apply like this.
+    /// rebuild's apply covers the whole tree; the apply a virtual list needs to build new rows, even in a scroll-only
+    /// frame that does not call `view`, covers only the lists whose rows changed and everything inside their new rows
+    /// (dragging the thumb far: `applies` 1, `view_calls` 0, and widgets outside the list are not counted). 0 when the
+    /// frame applied nothing: repaint only, relayout only where existing rows still cover the viewport, or an error before
+    /// apply (E1, E2). The next three fields also count per apply like this.
     pub nodes_reconciled: u64,
     /// Number of **newly allocated** nodes in the frame's applies: each widget that newly appears or is reset (changed
     /// kind, or an ancestor changed kind) counts as one, including a virtual list row newly in the built range. 0 when
@@ -584,8 +585,8 @@ pub struct UiFrameStats {
     /// offset, or when a virtual list must build more rows after the first pass); 0 when the frame only repaints or
     /// the build failed.
     pub layout_passes: u64,
-    /// Number of times the tree was applied to the runtime (`reconcile`) in the frame: at most 2. Without a virtual
-    /// list it is 1 on rebuild, 0 otherwise; a virtual list adds one when it must build other rows (scroll, or a
+    /// Number of times the tree, or only the new rows of its virtual lists, was applied to the runtime in the frame: at
+    /// most 2. Without a virtual list it is 1 on rebuild, 0 otherwise; a virtual list adds one when it must build other rows (scroll, or a
     /// viewport different from the predicted one).
     pub applies: u64,
     /// Number of virtual list `row` closure calls since the previous frame (including key handling between frames).
@@ -834,16 +835,16 @@ struct Built<Msg> {
     error: Option<UiError>,
 }
 
-/// Áp `tree` (đã kiểm) vào `runtime` với `old` là cây của lần áp trước, ghi dải hàng `windows` mà nó mang, và cộng bộ đếm.
+/// Áp `tree` (đã kiểm) vào `runtime` bằng `apply` ([`UiRuntime::apply`] hay [`UiRuntime::apply_rows`]), ghi dải hàng `windows` mà nó mang, và cộng bộ đếm.
 fn apply_tree<Msg>(
     runtime: &mut UiRuntime,
     tree: &ResolvedTree<'_, Msg>,
-    old: Option<OldTree<'_, Msg>>,
+    apply: impl FnOnce(&mut UiRuntime) -> ReconcileReport,
     windows: &[Window],
     stats: &mut UiFrameStats,
 ) -> Lives {
     let allocs_before = runtime.node_allocs();
-    let report = runtime.apply(tree, old);
+    let report = apply(runtime);
     // Widget trong ô mất cùng hàng của nó (hàng cuộn ra khỏi dải dựng, hay bị xoá): danh sách nhận focus, không để rơi mất.
     if let Some(lost) = &report.focus_cleared {
         let mut lists = tree
@@ -860,25 +861,26 @@ fn apply_tree<Msg>(
     }
     stats.applies += 1;
     stats.node_allocs += runtime.node_allocs() - allocs_before;
-    stats.nodes_reconciled += tree.widgets().len() as u64;
+    stats.nodes_reconciled += runtime.reconciled();
     stats.nodes_classified += runtime.classified();
     stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
     Lives::of(&report)
 }
 
-/// Dựng hàng của `windows` ngay trên `tree` rồi phân giải nó; trả id của cây mới và các hàng cũ. Không chép phần còn lại của cây. Lỗi
-/// thì `tree` như cũ; không đổi gì khác ngoài bộ đếm lời gọi closure.
+/// Dựng hàng của `windows` ngay trên `tree` và đưa `ids` về cây mới; trả các hàng cũ và đoạn của chúng. Không chép, cũng không gán
+/// lại id cho phần còn lại của cây. Lỗi thì `tree` và `ids` như cũ; không đổi gì khác ngoài bộ đếm lời gọi closure.
 fn fill_rows<Msg>(
     tree: &mut Element<Msg>,
+    ids: &mut ResolvedIds,
     windows: &[Window],
     runtime: &mut UiRuntime,
-) -> Result<(ResolvedIds, OldRows<Msg>), UiError> {
+) -> Result<(OldRows<Msg>, Vec<RowSpan>), UiError> {
     let mut calls = VirtualCalls::default();
     let filled = virtual_list::fill(tree, windows, &mut calls);
     runtime.count_virtual_calls(calls);
     let old = filled?;
-    match ResolvedTree::resolve(tree).map(ResolvedTree::into_ids) {
-        Ok(ids) => Ok((ids, old)),
+    match ids.refill(tree, &old) {
+        Ok(spans) => Ok((old, spans)),
         Err(e) => {
             old.restore(tree);
             Err(e.into())
@@ -963,12 +965,13 @@ fn build_frame<Msg: Clone>(
                 host,
             );
         } else {
-            let ids = resolved.into_ids();
-            match fill_rows(tree, &windows, runtime) {
-                Ok((wider, rows)) => {
-                    resolved = wider.of(tree);
-                    let old = Some(OldTree::before(resolved.root(), &rows));
-                    let lives = apply_tree(runtime, &resolved, old, &windows, stats);
+            let mut ids = resolved.into_ids();
+            match fill_rows(tree, &mut ids, &windows, runtime) {
+                Ok((rows, spans)) => {
+                    resolved = ids.of(tree);
+                    let apply =
+                        |runtime: &mut UiRuntime| runtime.apply_rows(&resolved, &rows, &spans);
+                    let lives = apply_tree(runtime, &resolved, apply, &windows, stats);
                     gone.extend(lives.gone);
                     (tree_layout, index) = layout_again(
                         &resolved,
@@ -2751,7 +2754,7 @@ where
         let (windows, mut holds) = (plan.windows, plan.holds);
         let mut ids = resolved.into_ids();
         if !windows.is_empty() {
-            (ids, _) = fill_rows(&mut tree, &windows, &mut self.runtime)?;
+            fill_rows(&mut tree, &mut ids, &windows, &mut self.runtime)?;
         }
         let resolved = ids.of(&tree);
         scroll::hold_content(
@@ -2767,7 +2770,7 @@ where
         let lives = apply_tree(
             &mut self.runtime,
             &resolved,
-            self.tree.as_ref().map(OldTree::whole),
+            |runtime| runtime.apply(&resolved, self.tree.as_ref()),
             &windows,
             &mut self.stats,
         );
@@ -2851,8 +2854,9 @@ where
         );
         self.runtime.count_virtual_calls(plan.calls);
         let (windows, mut holds) = (plan.windows, plan.holds);
+        let mut ids = resolved.into_ids();
         if !windows.is_empty() {
-            fill_rows(&mut tree, &windows, &mut self.runtime)?;
+            fill_rows(&mut tree, &mut ids, &windows, &mut self.runtime)?;
         }
         let filled = ResolvedTree::resolve(&tree)?;
         scroll::hold_content(
@@ -2920,7 +2924,7 @@ where
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn hay cỡ tạm của `split_pane` đổi
     /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
     /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì hàng được thay ngay trên cây và
-    /// cây được `apply` lại (vẫn không `view`); phần còn lại của cây không bị chép.
+    /// chỉ chúng được áp (`apply_rows`, vẫn không `view`); phần còn lại của cây không bị chép hay áp lại.
     ///
     /// Đầu vào là viewport, tỉ lệ và bản đo **hiện tại**, không phải của layout đang giữ: sau một lần dựng bị từ chối
     /// (`Resized` hỏng, hay `view` hỏng sau một `Resized` hoặc đổi font) chúng có thể chưa từng được áp. Viewport hay tỉ lệ
@@ -2957,12 +2961,12 @@ where
         let mut ids = resolved.into_ids();
         let mut lives = Lives::default();
         if !windows.is_empty() {
-            let (filled, rows) = fill_rows(tree, &windows, &mut self.runtime)?;
-            let filled = filled.of(tree);
+            let (rows, spans) = fill_rows(tree, &mut ids, &windows, &mut self.runtime)?;
+            let filled = ids.of(tree);
             lives = apply_tree(
                 &mut self.runtime,
                 &filled,
-                Some(OldTree::before(filled.root(), &rows)),
+                |runtime| runtime.apply_rows(&filled, &rows, &spans),
                 &windows,
                 &mut self.stats,
             );
