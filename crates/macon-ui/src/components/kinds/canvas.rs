@@ -229,6 +229,10 @@ impl<Msg> Canvas<Msg> {
 
     /// Experimental: Event handler; return `Some(msg)` to emit a message to `Ui::on_message`. With a handler the canvas
     /// takes focus by default (see [`Canvas::focusable`]).
+    ///
+    /// For a context menu, set [`Element::on_context_menu`](crate::components::Element::on_context_menu) on the
+    /// canvas element: it receives the point in window coordinates, and the handler no longer sees the secondary
+    /// button and the context menu keys.
     #[must_use]
     pub fn on_event(
         mut self,

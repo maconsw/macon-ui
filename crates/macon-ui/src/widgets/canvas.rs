@@ -68,14 +68,17 @@
 //!   pointer capture: dragging outside the canvas still receives `PointerMoved` and the release, with local
 //!   coordinates negative or larger than the size). `PointerLeft` when hover leaves the canvas. The secondary button
 //!   and `Scroll` go to the canvas with a handler under the pointer (or holding capture); if it has none they are
-//!   still forwarded to the app as before. A canvas with a handler is an **interactive** widget (click counting,
-//!   listed in `UiApp::interactive_ids` so `audit_targets` checks its hit area), even with `focusable(false)`; a
+//!   still forwarded to the app as before. A canvas element with its own
+//!   [`Element::on_context_menu`](crate::components::Element::on_context_menu) gets that message, with the point in
+//!   window coordinates, instead of the secondary press and release. A canvas with a handler is an
+//!   **interactive** widget (click counting, listed in `UiApp::interactive_ids` so `audit_targets` checks its hit area), even with `focusable(false)`; a
 //!   canvas with only a `cursor` is not.
 //! - **Keyboard.** A press, standalone text (paste, IME commit) and `Ime*` only go to the canvas that **currently has
 //!   focus** and has received `FocusGained` (never before it); repeats, releases and the text accompanying a press
 //!   follow that press's target (U6's physical key rule). Navigation keys (Tab, Escape, arrows, Enter,
 //!   PageUp/Down, Home/End) only go to the canvas when it holds that group ([`Canvas::key_capture`]; terminal:
-//!   `KeyCapture::ALL`). App-level shortcuts (`Ui::on_key`) and the focus escape chord still run first.
+//!   `KeyCapture::ALL`). App-level shortcuts (`Ui::on_key`) and the focus escape chord still run first; so do
+//!   the ContextMenu key and Shift+F10 when the canvas element has its own `on_context_menu`.
 //! - **Handler call order.** Every handler call goes through one gate: the handler is called for **one** event, then
 //!   `Ui::on_message` of the message it returns runs immediately, before the handler (of this or another canvas) is
 //!   called again. A handler reading state shared with the app (`Arc<Mutex<..>>`) therefore always sees the app's

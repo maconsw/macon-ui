@@ -14,7 +14,10 @@ Chỉ **cộng thêm** API công khai (mọi mục `Experimental:`): `Element::o
 - **Lan: trong cùng có đăng ký thắng.** Phần tử vô hiệu coi như không đăng ký. Đăng ký không làm phần tử thành đích con trỏ: hover,
   hình con trỏ, đếm nhấp và `interactive_ids` không đổi.
 - **Phát lúc nhấn**, lần nhả bị nuốt: app không bao giờ thấy nửa cú nhấp. Đang giữ nút chính (có pointer capture) thì không phát.
-- **Canvas có bộ nhận được xét trước**, nên canvas (kể cả terminal) nhận nút phụ và phím đúng như trước.
+- **Canvas có bộ nhận chỉ hỏi đăng ký của chính nó** (#149). Có thì menu nhận lần nhấn, lần nhả và phím thay bộ nhận, với điểm ở
+  toạ độ cửa sổ. Không có thì canvas (kể cả terminal) nhận nút phụ và phím như trước, và đăng ký của tổ tiên không được gọi. Trước
+  #149, đăng ký trên canvas như vậy không bao giờ được gọi. Không thêm vị trí cửa sổ vào `CanvasEvent::PointerButton`: biến thể đó
+  không `#[non_exhaustive]`, nên thêm trường làm hỏng mã đang dựng nó hay liệt kê đủ trường của nó.
 - **Phím** xét sau `Ui::on_key` và hợp phím thoát focus. Không ai đăng ký thì phím đi đường cũ. Điểm là góc dưới trái phần thấy được
   của widget đang focus; danh sách thì của hàng hoạt động.
 - Đổi closure không đánh dấu bit invalidation nào: chỉ dispatch đọc nó.
@@ -22,6 +25,8 @@ Chỉ **cộng thêm** API công khai (mọi mục `Experimental:`): `Element::o
 ## Giới hạn đã biết
 
 - Nhấp phải ngoài một menu đang mở không đóng nó và không mở menu khác.
+- Canvas có bộ nhận và có đăng ký: bộ nhận không thấy cú nhấp phải, và phím báo góc dưới trái của canvas, không phải vị trí con trỏ
+  nhập. Canvas chỉ đôi khi cần nút phải (terminal có chương trình đọc chuột) thì chỉ đăng ký ở những lần `view` muốn có menu.
 - Nhấp phải không chọn hàng: app tự chọn trong `update` nếu muốn.
 - Danh sách ảo mà hàng hoạt động đã cuộn khỏi khoảng dựng: phím hỏi danh sách và tổ tiên của nó, không hỏi hàng.
 - Widget đang focus đã cuộn khuất: điểm là góc dưới trái của vùng cuộn, không cuộn widget về.
