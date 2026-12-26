@@ -120,7 +120,7 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
   - `radio`: `RadioGroup`, a column of options of which one is selected; one Tab stop, the arrow keys move and select;
   - `slider`: `Slider`, a number in a range with an optional step, set by dragging or with the keyboard; it reports the value while the thumb is being dragged;
   - `image`: `Image`, a texture the application created, fitted into a box, with a source region, sampling and opacity;
-  - `scroll`: vertical `ScrollView` and horizontal `ScrollRow` with a scrollbar and "scroll into view";
+  - `scroll`: vertical `ScrollView` and horizontal `ScrollRow` with a scrollbar and "scroll into view"; a scroll area can stay at its end while content is added (`Element::follow_end`);
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
   - `virtual_list`: `VirtualList`, the same list for thousands of rows of equal height; it builds only the rows around the viewport;
   - `tabs`: `TabBar`, tabs with status badges;
@@ -169,7 +169,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples):
 ## Known limits
 
 - `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists; all its rows must have the same height.
-- A scroll area has one axis: `ScrollView` scrolls vertically and `Element::scroll_row` horizontally; nest them for both.
+- A scroll area has one axis: `ScrollView` scrolls vertically and `Element::scroll_row` horizontally; nest them for both. Content added or resized above what the user is reading moves it.
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the column or row resize cursor of the engine (experimental), not yet checked in a real window.
 - `Dock`: the user moves tabs by dragging them or with Ctrl+Shift+Left/Right, Alt+Shift+arrow and Ctrl+Alt+Shift+arrow (to an outer edge of the dock) on a focused tab bar, and the application receives `DockAction::Move`. Some desktops keep Ctrl+Alt+Shift+arrow for themselves; the application can then offer its own command. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
 - `Table` does not sort its rows (the application does) and scrolls sideways only inside `Element::scroll_row`. Tab reaches only the cell widgets of the active row. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button, as the example `table` does.

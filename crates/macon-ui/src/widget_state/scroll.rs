@@ -55,6 +55,42 @@ impl PendingScroll {
     }
 }
 
+/// Dung sai (dp) khi coi một vùng cuộn đã tới cuối: vị trí kéo thanh cuộn được tính bằng phép chia nên có thể hụt một chút.
+const END_SLACK: f32 = 0.5;
+
+/// Vị trí của một vùng cuộn so với cuối nội dung (#157; quy tắc ở mục "Bám cuối" của `widgets::scroll`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct EndState {
+    /// Đã rời cuối. Mặc định `false`: vùng mới có `follow_end` bắt đầu ở cuối.
+    pub(crate) away: bool,
+    /// "Đang ở cuối" mà `Element::on_end_change` đã báo; `None`: chưa báo lần nào trong đời này.
+    pub(crate) reported: Option<bool>,
+}
+
+impl EndState {
+    /// Sau khi người dùng hay một yêu cầu cuộn dời độ lệch từ `from` tới `to` (cuối: `max`): lùi lại dù ít đến đâu là rời
+    /// cuối, tiến tới cuối là trở lại.
+    pub(crate) fn moved(mut self, from: f32, to: f32, max: f32) -> Self {
+        if to < from {
+            self.away = true;
+        } else if max - to <= END_SLACK {
+            self.away = false;
+        }
+        self
+    }
+
+    /// Sau layout, với độ lệch đã kẹp `offset`: nội dung co lại hay dài thêm cũng đổi vị trí so với cuối. Trong khoảng dung sai
+    /// thì giữ nguyên: người dùng có thể vừa cuộn lên chưa tới một pixel.
+    pub(crate) fn settled(mut self, offset: f32, max: f32) -> Self {
+        if offset >= max {
+            self.away = false;
+        } else if max - offset > END_SLACK {
+            self.away = true;
+        }
+        self
+    }
+}
+
 /// Một nguồn thay đổi độ lệch cuộn, báo cho bộ phân xử **trước** khi đổi gì (xem mục "Phân xử" của `widgets::scroll`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ScrollIntent {
@@ -77,6 +113,8 @@ pub(crate) enum ScrollIntent {
     Blur,
     /// `UiCx::scroll_into_view`.
     ScrollIntoView(WidgetId),
+    /// `UiCx::scroll_to_end`.
+    ScrollToEnd,
     /// Focus vừa được modal đặt lúc chốt khung (U-OVERLAY: widget ban đầu khi modal mở, đích trả về khi modal đóng) và
     /// widget đó vẫn giữ focus sau focus đang chờ (quy tắc 3b).
     ModalFocus(WidgetId),
@@ -95,7 +133,8 @@ impl ScrollIntent {
                 | ScrollIntent::Key,
                 _,
             ) => PendingScroll::None,
-            // Quy tắc 2: lời gọi sau cùng thắng.
+            // Quy tắc 2: lời gọi sau cùng thắng. `scroll_to_end` đã ghi độ lệch, nên không để lại yêu cầu nào.
+            (ScrollIntent::ScrollToEnd, _) => PendingScroll::None,
             (ScrollIntent::KeyboardFocus(target), _) => PendingScroll::Focus(target),
             (ScrollIntent::ScrollIntoView(target), _) => PendingScroll::Explicit(target),
             // Quy tắc 2b: gõ phím thay yêu cầu do focus, nhường `scroll_into_view` của app.
@@ -143,6 +182,36 @@ mod tests {
 
     fn w(name: &str) -> WidgetId {
         WidgetId::from_keys([name])
+    }
+
+    #[test]
+    fn scroll_to_end_drops_every_pending_request() {
+        for pending in [
+            PendingScroll::None,
+            PendingScroll::Focus(w("x")),
+            PendingScroll::Explicit(w("b")),
+        ] {
+            assert_eq!(
+                ScrollIntent::ScrollToEnd.arbitrate(pending),
+                PendingScroll::None
+            );
+        }
+    }
+
+    #[test]
+    fn the_end_state_follows_the_direction_and_the_distance() {
+        let at = EndState::default();
+        let away = EndState { away: true, ..at };
+        // Lùi là rời cuối, kể cả trong khoảng dung sai; tiến tới gần cuối là trở lại; tiến mà chưa tới thì không đổi.
+        assert_eq!(at.moved(100.0, 99.9, 100.0), away);
+        assert_eq!(away.moved(50.0, 99.6, 100.0), at);
+        assert_eq!(away.moved(50.0, 90.0, 100.0), away);
+        // Sau layout: trong khoảng dung sai thì giữ nguyên.
+        assert_eq!(away.settled(100.0, 100.0), at);
+        assert_eq!(away.settled(99.9, 100.0), away);
+        assert_eq!(at.settled(99.9, 100.0), at);
+        assert_eq!(at.settled(90.0, 100.0), away);
+        assert_eq!(away.settled(0.0, 0.0), at);
     }
 
     /// Gộp U7 × U-OVERLAY, quy tắc 3b: focus do modal đặt thay `None` và `Focus(_)`, nhường `Explicit` của app.

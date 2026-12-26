@@ -304,6 +304,21 @@ impl UiCx<'_> {
         self.host.request_redraw();
     }
 
+    /// Experimental: Scrolls the scroll area `id` (a `scroll_view` or `scroll_row`) to its end at the next frame, and
+    /// requests that frame. The end is that of the next frame, so content added by the very message being handled counts.
+    /// With [`Element::follow_end`](crate::components::Element::follow_end) the area then follows its end again: call it
+    /// from a "jump to latest" button, or when the user sends a message.
+    ///
+    /// Returns `false`, and does nothing, if `id` is not a scroll area of the current frame. It replaces a pending
+    /// [`scroll_into_view`](Self::scroll_into_view) or focus scroll, and one of those called after it wins.
+    pub fn scroll_to_end(&mut self, id: &WidgetId) -> bool {
+        let found = self.runtime.scroll_to_end(id);
+        if found {
+            self.host.request_redraw();
+        }
+        found
+    }
+
     /// Experimental: Removes focus (no widget holds focus); keys only reach `Ui::on_key`. A pending focus-driven scroll
     /// request (earlier Tab, `focus*`, no frame yet) is cancelled with focus; an explicit `scroll_into_view` is kept.
     pub fn blur(&mut self) {
@@ -2237,6 +2252,8 @@ where
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
+        let ends = dispatch::end_changes(&self.index, &mut self.runtime);
+        self.run_messages(ends, host);
     }
 
     /// Chú thích của khung sắp vẽ, trên chỉ mục và layout của chính khung đó (modal vừa mở hay phần tử vừa mất thì không còn).

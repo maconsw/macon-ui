@@ -80,6 +80,7 @@ The limits of each widget are in the [README](README.md#known-limits); those of 
   - `audit_targets` does not ask a minimum size of it: WCAG 2.5.8 exempts text in a line.
 - The example `chat`: `cargo run -p macon-ui --example chat`. Not checked on a real window.
 - **Focus ring controls** (experimental): `Element::focus_ring(false)` turns the ring off for one element, which keeps the focus and its keys (#148). Use it for something that shows the focus itself, such as a terminal canvas; the application must then make the focus visible, or keyboard users cannot see where they are. `Theme::controls.focus_ring_always` draws the ring for every focused widget, as before this version, except where `focus_ring(false)` or a ring width of 0 turns it off. `PaintInput::with_focus_visible` does the same job for direct callers of `paint`.
+- **Scroll areas that stay at the end** (experimental, #157), for a chat or a log: `Element::follow_end(true)` on a `scroll_view` or `scroll_row` keeps it at its end while the content grows. It stops as soon as the user scrolls back, and resumes when they return to the end. For a list, set it on the `scroll_view` around the list. `Element::on_end_change` sends `true` or `false` when any scroll area reaches or leaves its end, to show or hide a "jump to latest" button, and `UiCx::scroll_to_end` is what that button calls. New field `LayoutProps::follow_end`. Content added above what the user is reading still moves it. Tested with simulated events only.
 
 ### Changed
 

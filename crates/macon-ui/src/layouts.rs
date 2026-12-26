@@ -174,6 +174,8 @@ pub struct ScrollInfo {
     /// Hành trình của con trượt (dp): `track` trừ chiều dài con trượt, đúng một số nguyên (≥ 1) pixel vật lý khi có
     /// `thumb`, 0 khi không. Cùng một phép tính quyết định có `thumb` (vẽ, nhận nhấn) và hình học của lần kéo.
     pub(crate) travel: f32,
+    /// Layout đã đặt vùng này ở cuối vì nó đang bám cuối (`LayoutProps::follow_end`), không theo độ lệch của runtime.
+    pub(crate) follows: bool,
 }
 
 /// Con trượt của một dải: định nghĩa **duy nhất** của "có con trượt kéo được", dùng cho cả vẽ, nhận nhấn và kéo
@@ -1054,6 +1056,7 @@ fn scroll_info(
         track,
         thumb: metrics.map(|m| m.rect(track, offset, max)),
         travel: metrics.map_or(0.0, |m| m.travel_px * m.unit),
+        follows: false,
     }
 }
 
@@ -1119,7 +1122,9 @@ fn scroll_info(
 ///   pixels, so the edges of every rect still lie on the pixel grid; the applied offset and scrollbar geometry are in
 ///   [`LayoutNode::scroll`]. An offset of 0 gives exactly the same result as without scrolling. Nested scrolls
 ///   accumulate. The height of a `ScrollView` must be constrained (`Fixed`, `Fill` in a parent with a height, or
-///   `max`): with `Hug` it is as tall as its content and there is nothing to scroll.
+///   `max`): with `Hug` it is as tall as its content and there is nothing to scroll. With
+///   [`LayoutProps::follow_end`], and unless the area has left its end, the offset is `max_offset` whatever `runtime`
+///   holds.
 /// - `ScrollRow`: like `ScrollView` on the horizontal axis, arranges children like `Row`. Unlike `Row`: a `Fill` child
 ///   is no narrower than its natural width.
 /// - `TabBar`: a leaf `controls.tab_bar_height` tall when the height is `Hug`/`Fill` (height floor as for buttons),
@@ -1987,9 +1992,14 @@ pub(crate) fn layout_resolved<Msg>(
             let max = (axis.extent(extent[i]) - view).max(0.0);
             // Độ lệch lưu trong runtime có thể lỗi thời (đổi cỡ, nội dung co lại) hoặc không hợp lệ: kẹp ở
             // đây nên layout luôn hợp lệ; `UiApp` ghi giá trị đã kẹp về runtime sau layout.
-            let stored = runtime
-                .state(&ids[i].id)
-                .map_or(0.0, |state| state.scroll_offset);
+            let state = runtime.state(&ids[i].id);
+            // Bám cuối (`widgets::scroll`): `max` của chính lượt này, nên nội dung mới không tốn thêm lượt layout nào.
+            let follows = it.props.follow_end && state.is_none_or(|state| !state.end.away);
+            let stored = if follows {
+                max
+            } else {
+                state.map_or(0.0, |state| state.scroll_offset)
+            };
             let offset = effective_offset(stored, max, scale);
             child_shift[i] = axis.shifted(shift, -offset);
             // Thanh cuộn đứng trong vùng nhìn của vùng cuộn theo trục kia gần nhất.
@@ -2018,6 +2028,7 @@ pub(crate) fn layout_resolved<Msg>(
                 }
             }
             let mut info = scroll_info(axis, frame, offset, max, view, theme, scale);
+            info.follows = follows;
             // Vùng cuộn ngang thấp tới mức thanh đè lên tiêu đề của bảng con: bỏ con trượt như khi dải quá ngắn
             // (con lăn và phím vẫn cuộn).
             let covers_header = axis == SplitAxis::Row

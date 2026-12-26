@@ -71,6 +71,25 @@
 //! | `scroll_into_view(C)` (`ScrollIntoView(C)`) | `Explicit(C)` | `Explicit(C)` | `Explicit(C)` | performed in the next frame; the next move re-anchors |
 //! | focus set by modal (`ModalFocus(M)`, at frame commit) | `Focus(M)` | `Focus(M)` | keep `Explicit(B)` | performed right in that frame; the next move re-anchors |
 //! | frame commit | — | scroll X if X still has focus, then remove | scroll B if B exists, then remove | the next move re-anchors if anything scrolled |
+//! | `scroll_to_end` (`ScrollToEnd`) | none | cancel | cancel | the offset is already written; the next move re-anchors |
+//!
+//! # Following the end (#157)
+//!
+//! `WidgetState::end` of every scroll region says whether it has **left its end**. `layout` puts a region with
+//! `Element::follow_end` that has not left it at `max_offset` of that very pass, whatever offset the runtime holds, and
+//! `sync_offsets` writes that offset back: new content needs no extra layout pass. The rules:
+//!
+//! - **Moving** the offset (wheel, thumb, keys, `scroll_into_view`, focus, caret): back by any distance leaves the end, also
+//!   less than one pixel, or a slow touchpad could never get away; forward to within 0.5 dp of the end reaches it.
+//! - **Layout**: a region whose offset is clamped to the end (content shrank, area grew, everything fits) reaches it; one
+//!   that is more than 0.5 dp away has left it. In between nothing changes.
+//! - `scroll_to_end` writes an infinite offset, which the next layout clamps, and reaches the end.
+//!
+//! All regions keep this state, so turning `follow_end` on does not move a reader. `Element::on_end_change` compares it
+//! after each frame with the value reported last (`dispatch::end_changes`).
+//!
+//! # Painting
+//!
 //! - **Scrollbar** (ADR 0017 H4: a paint layer outside tree order): the thumb is `controls.scrollbar_width` (6 dp)
 //!   wide against the right edge, painted **after** all descendants of the `ScrollView` (over the content) and before
 //!   the focus ring; it exists only when the content is longer than the viewport and the thumb still has at least one
@@ -113,7 +132,8 @@ pub(crate) fn paint_scrollbar(
 
 /// Ghi độ lệch đã kẹp của layout về runtime: `scroll_offset` lỗi thời (nội dung co lại, đổi cỡ) hoặc không hợp lệ
 /// (NaN) được đưa về khoảng `[0, max_offset]`. Chỉ ghi khi **phải kẹp**, không ghi giá trị đã snap: chuyển động
-/// nhỏ hơn một pixel vật lý (touchpad) phải được cộng dồn chứ không bị làm tròn mất.
+/// nhỏ hơn một pixel vật lý (touchpad) phải được cộng dồn chứ không bị làm tròn mất. Vùng đang bám cuối thì ghi độ lệch của
+/// cuối. Vị trí so với cuối (`WidgetState::end`) được cập nhật theo nội dung mới.
 pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
     for node in layout.nodes() {
         let Some(scroll) = node.scroll else {
@@ -122,7 +142,9 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
         let Some(stored) = runtime.scroll_offset(&node.id) else {
             continue;
         };
-        let clamped = if stored.is_nan() {
+        let clamped = if scroll.follows {
+            scroll.max_offset
+        } else if stored.is_nan() {
             0.0
         } else {
             stored.clamp(0.0, scroll.max_offset)
@@ -130,6 +152,8 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
         if stored != clamped {
             runtime.set_scroll_offset(&node.id, clamped);
         }
+        let end = runtime.end(&node.id).settled(clamped, scroll.max_offset);
+        runtime.set_end(&node.id, end);
     }
 }
 
@@ -142,6 +166,8 @@ pub(crate) fn restore_offsets(runtime: &mut UiRuntime, layout: &LayoutTree, scal
         };
         if effective_offset(stored, scroll.max_offset, scale) != scroll.offset {
             runtime.set_scroll_offset(&node.id, scroll.offset);
+            let end = runtime.end(&node.id);
+            runtime.set_end(&node.id, end.settled(scroll.offset, scroll.max_offset));
         }
     }
 }
@@ -340,7 +366,10 @@ fn scroll_to_goal(
         if let Some(scroll) = nodes[at].scroll
             && by != 0.0
         {
-            runtime.set_scroll_offset(&nodes[at].id, scroll.offset + by);
+            let (id, to) = (&nodes[at].id, scroll.offset + by);
+            runtime.set_scroll_offset(id, to);
+            let end = runtime.end(id).moved(scroll.offset, to, scroll.max_offset);
+            runtime.set_end(id, end);
             moved = true;
         }
     }

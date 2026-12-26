@@ -61,6 +61,9 @@ pub struct WidgetState {
     /// Vùng chọn (rỗng hay không) của `RichText` chọn được; `None` với widget khác. Chỉ `UiRuntime::sync_rich_text`,
     /// `select_text` và `select_all_text` đổi nó (H5).
     pub(crate) rich_text: Option<rich_text::TextSelection>,
+    /// Vùng cuộn: vị trí so với cuối nội dung, và giá trị đã báo cho app (mục "Bám cuối" của `widgets::scroll`). Chỉ
+    /// `UiRuntime::set_end` đổi nó (H5).
+    pub(crate) end: scroll::EndState,
 }
 
 /// Khoá của lần đưa con trỏ vào tầm nhìn: con trỏ, điểm neo, độ dài chuỗi đã chốt, vị trí con trỏ trong preedit.
