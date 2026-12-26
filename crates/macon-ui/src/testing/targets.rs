@@ -45,6 +45,9 @@ pub struct TargetIssue {
 /// meet it the app raises `Theme::controls.splitter_size` to 24. Keyboard is the alternative to dragging, but a mouse
 /// operation that needs no dragging (2.5.7) is the app's job.
 ///
+/// **Text in a line is exempt** (WCAG 2.5.8 "inline"): a [`RichText`](crate::widgets::rich_text::RichText) is as tall as
+/// its lines, and is only reported when no part of it can be reached.
+///
 /// Returns the offending widgets in input order; an id not in the frame is reported with size `0 x 0`, a widget with
 /// an empty area with one dimension 0 (`Harness::interactive_ids` already drops widgets with an empty area since they
 /// cannot be clicked). Get the `interactive` list with `Harness::interactive_ids`, and `app` with `Harness::ui_app`.
@@ -55,16 +58,18 @@ where
     audit(
         |id| app.effective_hit_rect(id),
         |id| app.splitter_axis(id),
+        |id| app.layout().get(id).is_some_and(|node| node.rich.is_some()),
         interactive,
         min,
     )
 }
 
 /// Phần thuần của [`audit_targets`]: `region` trả vùng hit-test của một id (`None`: không có trong khung), `splitter` trả trục nếu
-/// id là vạch của `split_pane`.
+/// id là vạch của `split_pane`, `inline`: id là chữ của `RichText`.
 fn audit(
     region: impl Fn(&WidgetId) -> Option<Rect>,
     splitter: impl Fn(&WidgetId) -> Option<SplitAxis>,
+    inline: impl Fn(&WidgetId) -> bool,
     interactive: &[WidgetId],
     min: f32,
 ) -> Vec<TargetIssue> {
@@ -75,7 +80,9 @@ fn audit(
                 region(id).unwrap_or_else(|| Rect::new(Point::new(0.0, 0.0), Size::new(0.0, 0.0)));
             let size = region.size;
             let thin = min.min(SPLITTER_THICKNESS);
+            let area = size.width > 0.0 && size.height > 0.0;
             let (width, height) = match splitter(id) {
+                _ if area && inline(id) => (0.0, 0.0),
                 Some(SplitAxis::Row) => (thin, min),
                 Some(SplitAxis::Column) => (min, thin),
                 None => (min, min),
@@ -118,7 +125,7 @@ mod tests {
                 .find(|(i, _)| *i == id)
                 .map(|(_, &(_, w, h))| Rect::new(Point::new(0.0, 0.0), Size::new(w, h)))
         };
-        let bad: Vec<_> = audit(region, |_| None, &ids, 24.0)
+        let bad: Vec<_> = audit(region, |_| None, |_| false, &ids, 24.0)
             .into_iter()
             .map(|issue| issue.id)
             .collect();
@@ -128,7 +135,13 @@ mod tests {
     #[test]
     fn an_unknown_id_is_reported_as_zero_by_zero_at_the_origin() {
         let ghost = WidgetId::from_keys(["ghost"]);
-        let issues = audit(|_| None, |_| None, std::slice::from_ref(&ghost), 24.0);
+        let issues = audit(
+            |_| None,
+            |_| None,
+            |_| true,
+            std::slice::from_ref(&ghost),
+            24.0,
+        );
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].id, ghost);
         assert_eq!(

@@ -93,6 +93,7 @@ use crate::engine::input::{Key, NamedKey};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
 use crate::layout_types::intersect;
+use crate::layouts::caret::{next_break, wrap_lines};
 use crate::layouts::{LayoutNode, Length, line_height, snap_to_pixel};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
@@ -125,73 +126,6 @@ impl<Msg> Element<Msg> {
 // ---------------------------------------------------------------------------------------------
 // Ngắt dòng mềm
 // ---------------------------------------------------------------------------------------------
-
-/// Grapheme là cơ hội ngắt dòng của [`Wrap::Word`] (ngắt **sau** nó): toàn khoảng trắng mà không có khoảng trắng không ngắt
-/// (U+00A0, U+2007, U+202F, U+FEFF), hoặc chứa U+200B.
-fn breaks_after(grapheme: &str) -> bool {
-    grapheme.contains('\u{200b}')
-        || (!grapheme.is_empty()
-            && grapheme.chars().all(|c| {
-                c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{feff}')
-            }))
-}
-
-/// Đầu các dòng mềm (byte cục bộ, phần tử đầu 0, tăng ngặt, mọi phần tử là ranh giới grapheme của bảng) của đoạn `text`
-/// có bảng `stops`, theo `wrap` và bề rộng `width` (quy tắc ở [`Wrap`]). O(số grapheme).
-pub(crate) fn wrap_lines(
-    text: &str,
-    stops: &CaretStops,
-    wrap: Wrap,
-    width: Option<f32>,
-) -> Vec<usize> {
-    let mut starts = vec![0];
-    let Some(w) = width.filter(|w| w.is_finite() && *w > 0.0) else {
-        return starts;
-    };
-    let mut s = 0;
-    while let Some(brk) = next_break(text, stops, s, wrap, w) {
-        starts.push(stops.bytes()[brk]);
-        s = brk;
-    }
-    starts
-}
-
-/// Chỗ ngắt mềm (chỉ số ranh giới của bảng, `> s`) của dòng bắt đầu ở ranh giới thứ `s` của `text`; `None`: phần còn lại nằm
-/// trọn trên dòng này. `w` hữu hạn, dương.
-fn next_break(text: &str, stops: &CaretStops, s: usize, wrap: Wrap, w: f32) -> Option<usize> {
-    let (bytes, xs) = (stops.bytes(), stops.xs());
-    let last = bytes.len() - 1;
-    let base = xs[s];
-    if xs[last] - base <= w {
-        return None;
-    }
-    let brk = match wrap {
-        Wrap::None => return None,
-        Wrap::Anywhere => anywhere_break(xs, s, base, w),
-        Wrap::Word => {
-            // Duyệt từ đầu dòng: `opportunity` là cơ hội ngắt cuối cùng đã gặp; grapheme không trắng đầu tiên làm phần
-            // chữ (không tính khoảng trắng treo) tràn thì ngắt ở đó (không có thì cắt ở grapheme).
-            let mut opportunity = None;
-            let mut chosen = None;
-            for j in s + 1..=last {
-                let g = &text[bytes[j - 1]..bytes[j]];
-                if breaks_after(g) {
-                    opportunity = Some(j);
-                } else if xs[j] - base > w {
-                    chosen = Some(match opportunity {
-                        Some(o) if o > s => o,
-                        _ => anywhere_break(xs, s, base, w),
-                    });
-                    break;
-                }
-            }
-            // Không có: phần còn lại chỉ thêm khoảng trắng treo, không ngắt nữa.
-            chosen?
-        }
-    };
-    // Ngắt ngay sau grapheme cuối (một grapheme quá rộng ở cuối đoạn): không có dòng rỗng sau nó.
-    (brk < last).then_some(brk)
-}
 
 /// Số grapheme của khúc đo đầu tiên của một dòng mềm có tab; chưa đủ để tìm chỗ ngắt thì gấp đôi.
 const TAB_LINE_GRAPHEMES: usize = 64;
@@ -236,12 +170,6 @@ fn tabbed_lines(
             }
         }
     }
-}
-
-/// Ranh giới xa nhất `j > s` mà `xs[j] - base ≤ w`, ít nhất `s + 1`.
-fn anywhere_break(xs: &[f32], s: usize, base: f32, w: f32) -> usize {
-    let fit = xs[s + 1..].partition_point(|&x| x - base <= w);
-    s + fit.max(1)
 }
 
 /// Bố cục của một đoạn: bảng vị trí con trỏ (cục bộ) và đầu các dòng mềm. `tab_lines`: hoành độ của mỗi dòng đo từ đầu chính

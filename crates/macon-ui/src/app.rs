@@ -50,6 +50,7 @@ use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
 use crate::id::{Key as WidgetKey, WidgetId};
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
+use crate::layouts::rich::LayoutText;
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
     layout_resolved,
@@ -342,6 +343,24 @@ impl UiCx<'_> {
         self.host.set_clipboard_text(text.into())
     }
 
+    /// Experimental: The text the user has selected in the [`RichText`](crate::widgets::rich_text::RichText) element
+    /// `id`; `None` when nothing is selected or `id` is not such an element. For the "Copy" item of the app's context
+    /// menu, with [`UiCx::set_clipboard_text`]. Do not log the text.
+    pub fn selected_text(&self, id: &WidgetId) -> Option<String> {
+        let selection = self.runtime.state(id)?.rich_text.as_ref()?;
+        selection.selected().map(str::to_owned)
+    }
+
+    /// Experimental: Selects the whole text of the [`RichText`](crate::widgets::rich_text::RichText) element `id` and
+    /// requests a frame. `false`: `id` is not a selectable text with content in the current tree. Focus does not change.
+    pub fn select_all_text(&mut self, id: &WidgetId) -> bool {
+        let selected = self.runtime.select_all_text(id);
+        if selected {
+            self.host.request_redraw();
+        }
+        selected
+    }
+
     /// Experimental: Requests a clipboard read ([`UiHost::request_clipboard_text`]). The answer arrives at
     /// [`Ui::on_platform_event`] as `PlatformEvent::ClipboardText` right after the current event; if the host answers
     /// later (after another event) the answer is dropped and does not reach the app. If called in an event that has
@@ -518,6 +537,11 @@ impl LaidOutEnv {
         }
     }
 
+    /// Số đo chữ của layout `self` còn đúng cho layout `now`.
+    fn same_text(&self, now: &Self) -> bool {
+        self.text_generation == now.text_generation && self.scale.to_bits() == now.scale.to_bits()
+    }
+
     /// Bit của layout đã áp đổi từ `self` sang `now` (số thực so theo bit, như các setter của runtime).
     fn diff(&self, now: &Self) -> Invalidation {
         let mut bits = Invalidation::NONE;
@@ -620,16 +644,28 @@ fn with_caret_metrics<R>(
     })
 }
 
-/// Nguồn số đo của hàng danh sách trên host ([`list::RowHost`], quy tắc duy nhất ở đó): bề rộng **liền chuỗi** từ
-/// [`UiHost::measure_text`] của chính chuỗi (một dòng); bảng vị trí con trỏ, chỉ để đề xuất chỗ cắt, qua
-/// [`with_caret_metrics`] (cùng bản đo và bộ nhớ đoạn với ô nhập).
-struct HostRows<'a> {
+/// Nguồn số đo trên host của layout ([`LayoutText`]) và của hàng danh sách ([`list::RowHost`], quy tắc duy nhất ở đó): bề
+/// rộng **liền chuỗi** từ [`UiHost::measure_text`] của chính chuỗi; bảng vị trí con trỏ qua [`with_caret_metrics`] (cùng bản
+/// đo và bộ nhớ đoạn với ô nhập). Hàng danh sách chỉ dùng bảng để đề xuất chỗ cắt.
+struct HostText<'a> {
     host: &'a mut dyn UiHost,
     cache: &'a mut SegmentWidths,
     generation: u64,
 }
 
-impl list::RowHost for HostRows<'_> {
+impl TextMeasure for HostText<'_> {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.host.measure_text(text, style)
+    }
+}
+
+impl LayoutText for HostText<'_> {
+    fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+        list::RowHost::caret_stops(self, text, style)
+    }
+}
+
+impl list::RowHost for HostText<'_> {
     fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
         with_caret_metrics(&mut *self.host, self.cache, self.generation, |metrics| {
             CaretStops::measure(metrics, text, style)
@@ -657,9 +693,22 @@ fn layout_pass<Msg>(
     tree: &ResolvedTree<'_, Msg>,
     input: &CheckedLayoutInput<'_>,
     runtime: &UiRuntime,
+    texts: &mut TextSource<'_>,
+    previous: Option<&LayoutTree>,
     host: &mut dyn UiHost,
 ) -> LayoutTree {
-    layout_resolved(tree, input, &mut HostMeasure(host), runtime)
+    let mut measure = HostText {
+        host,
+        cache: texts.cache,
+        generation: texts.generation,
+    };
+    layout_resolved(tree, input, &mut measure, runtime, previous)
+}
+
+/// Bộ nhớ số đo chữ mà layout của một khung dùng.
+struct TextSource<'a> {
+    cache: &'a mut SegmentWidths,
+    generation: u64,
 }
 
 /// Những gì một lần dựng khung ([`build_frame`]) cần biết về khung trước và về lần `reconcile` của nó.
@@ -668,6 +717,9 @@ struct FrameDelta<'a> {
     painted: &'a TabFrames,
     /// Widget bị gỡ hoặc reset, và widget mới hoặc bị reset, ở lần áp vừa rồi (rỗng khi chỉ layout lại).
     lives: Lives,
+    texts: TextSource<'a>,
+    /// Layout đang giữ, khi số đo chữ của nó còn đúng ([`LaidOutEnv::same_text`]): `RichText` không đổi thì không đo lại.
+    previous: Option<&'a LayoutTree>,
 }
 
 /// Các đời widget mà những lần áp của một khung kết thúc và bắt đầu.
@@ -759,7 +811,8 @@ fn build_frame<Msg: Clone>(
     let theme = checked.get().theme;
     let scale = checked.get().scale_factor;
     let Lives { mut gone, fresh } = delta.lives;
-    let mut tree_layout = layout_pass(resolved, checked, runtime, host);
+    let (mut texts, previous) = (delta.texts, delta.previous);
+    let mut tree_layout = layout_pass(resolved, checked, runtime, &mut texts, previous, host);
     stats.layout_passes += 1;
     scroll::sync_offsets(runtime, &tree_layout);
     // Chỉ mục input, focus đang chờ và hover được chốt cùng khung.
@@ -792,7 +845,14 @@ fn build_frame<Msg: Clone>(
     if windows.is_empty() {
         if moved {
             // Cùng cây và cùng đầu vào đã kiểm với lần layout đầu: layout lại với độ lệch mới.
-            (tree_layout, index) = layout_again(resolved, checked, runtime, stats, host);
+            (tree_layout, index) = layout_again(
+                resolved,
+                checked,
+                runtime,
+                (&mut texts, &tree_layout),
+                stats,
+                host,
+            );
         }
     } else {
         let mut next = tree.clone();
@@ -800,7 +860,14 @@ fn build_frame<Msg: Clone>(
             Ok(filled) => {
                 let lives = apply_tree(runtime, &filled, Some(tree), &windows, stats);
                 gone.extend(lives.gone);
-                (tree_layout, index) = layout_again(&filled, checked, runtime, stats, host);
+                (tree_layout, index) = layout_again(
+                    &filled,
+                    checked,
+                    runtime,
+                    (&mut texts, &tree_layout),
+                    stats,
+                    host,
+                );
                 second = Some(next);
             }
             // E3: chốt khung trên lần áp đầu. Độ lệch mà `apply_request` vừa ghi được trả về đúng độ lệch của layout đó, và
@@ -816,6 +883,7 @@ fn build_frame<Msg: Clone>(
     input
         .keyboard
         .frame_committed(&gone, |id| dispatch::key_target_in_scope(&index, id));
+    dispatch::rich_text::sync(&index, runtime);
     dispatch::sync_pointer(&index, runtime, input, host, delta.painted, false);
     runtime.clear_relayout();
     Built {
@@ -827,15 +895,17 @@ fn build_frame<Msg: Clone>(
     }
 }
 
-/// Lượt layout thứ hai (và cuối) của một khung, với độ lệch cuộn và cây cuối cùng; focus và capture chốt lại trên nó.
+/// Lượt layout thứ hai (và cuối) của một khung (`first`: lượt đầu), với độ lệch cuộn và cây cuối cùng; focus và capture
+/// chốt lại trên nó.
 fn layout_again<Msg: Clone>(
     resolved: &ResolvedTree<'_, Msg>,
     checked: &CheckedLayoutInput<'_>,
     runtime: &mut UiRuntime,
+    (texts, first): (&mut TextSource<'_>, &LayoutTree),
     stats: &mut UiFrameStats,
     host: &mut dyn UiHost,
 ) -> (LayoutTree, InputIndex<Msg>) {
-    let tree_layout = layout_pass(resolved, checked, runtime, host);
+    let tree_layout = layout_pass(resolved, checked, runtime, texts, Some(first), host);
     stats.layout_passes += 1;
     let index = InputIndex::build(resolved.root(), &tree_layout, runtime);
     dispatch::settle_focus(&index.focus, runtime, None);
@@ -2346,7 +2416,7 @@ where
     }
 
     /// Ngay trước khi vẽ: hình học của mọi hàng danh sách thấy được (`list::measure_rows`), cùng scale với lần vẽ, đo mọi
-    /// chuỗi nó cần bằng host ([`HostRows`]: bề rộng liền chuỗi từ `UiHost::measure_text`, bảng vị trí con trỏ từ **cùng**
+    /// chuỗi nó cần bằng host ([`HostText`]: bề rộng liền chuỗi từ `UiHost::measure_text`, bảng vị trí con trỏ từ **cùng**
     /// bản đo con trỏ với ô nhập), khoá theo thế hệ chữ và scale của UI. Chuỗi đã có không được đo lại; vẽ dùng đúng hình
     /// học này.
     pub(crate) fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
@@ -2366,7 +2436,7 @@ where
             texts.finish();
             return;
         }
-        let mut rows = HostRows {
+        let mut rows = HostText {
             host,
             cache: &mut self.segment_widths,
             generation: self.text_generation,
@@ -2552,6 +2622,13 @@ where
             FrameDelta {
                 painted: &self.frames,
                 lives,
+                texts: TextSource {
+                    cache: &mut self.segment_widths,
+                    generation: self.text_generation,
+                },
+                previous: (self.laid_out)
+                    .filter(|old| old.same_text(&laid_out))
+                    .map(|_| &self.layout),
             },
             &mut self.stats,
             host,
@@ -2630,6 +2707,13 @@ where
             FrameDelta {
                 painted: &self.frames,
                 lives,
+                texts: TextSource {
+                    cache: &mut self.segment_widths,
+                    generation: self.text_generation,
+                },
+                previous: (self.laid_out)
+                    .filter(|old| old.same_text(&laid_out))
+                    .map(|_| &self.layout),
             },
             &mut self.stats,
             host,
@@ -2697,6 +2781,13 @@ where
             FrameDelta {
                 painted: &self.frames,
                 lives,
+                texts: TextSource {
+                    cache: &mut self.segment_widths,
+                    generation: self.text_generation,
+                },
+                previous: (self.laid_out)
+                    .filter(|old| old.same_text(&laid_out))
+                    .map(|_| &self.layout),
             },
             &mut self.stats,
             host,
