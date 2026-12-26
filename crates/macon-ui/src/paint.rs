@@ -35,9 +35,14 @@
 //! Text inputs follow the same rule (`Painter::backdrop_over`, `Painter::text_color_over`) with their own background
 //! (default `surface`): text, caret and underline also take `StyleProps::color`.
 //!
+//! # Elevation
+//! A raised element ([`Element::elevation`]) emits one rectangle that carries its shadows, background and border. The
+//! shadow is cut by the clip of its ancestors only, so a raised scroll area shows it too; an element that lies entirely
+//! outside its clip paints nothing, not even the part of its shadow that would reach inside.
+//!
 //! # Disabled
 //! `disabled` multiplies the alpha of **every** color that element emits by `state_layers.disabled`: background,
-//! border, text and image (panels/containers/labels as well as buttons); a button also drops the hover/pressed layer
+//! border, shadow, text and image (panels/containers/labels as well as buttons); a button also drops the hover/pressed layer
 //! and the focus ring.
 
 use std::cell::RefCell;
@@ -363,6 +368,7 @@ fn paint_into<'p, Msg>(
                 hovered: state.is_some_and(|s| s.hovered),
                 pressed: state.is_some_and(|s| s.pressed),
                 backdrop,
+                outer_clip: parent_clip(nodes, node),
             };
             painter.set_owner(i, PaintPart::Body);
             painter.set_clip(node.clip);
@@ -763,7 +769,7 @@ fn focus_ring<Msg>(
         own_radius + width
     };
     let clear = Color::new(0.0, 0.0, 0.0, 0.0);
-    let on_primary = ctx.style.surface == SurfaceRole::Primary
+    let on_primary = painter.surface_of(ctx.style) == SurfaceRole::Primary
         || matches!(element.kind(), ElementKind::Button { .. }) && ctx.style.tone == Tone::Primary;
     let inside = Rect::new(
         Point::new(rect.origin.x + width, rect.origin.y + width),
@@ -806,6 +812,7 @@ fn radio_ring<Msg>(
         hovered: false,
         pressed: false,
         backdrop: SurfaceRole::None,
+        outer_clip: None,
     };
     focus_ring(painter, &ctx, option, Room::of(nodes, node))
 }

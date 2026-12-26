@@ -12,6 +12,7 @@ use crate::engine::display_list::{
     TextPrimitive,
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
+use crate::engine::graphics::effect::BoxShadow;
 use crate::id::WidgetId;
 use crate::layout_types::Insets;
 use crate::layouts::{LayoutNode, snap_to_pixel};
@@ -271,6 +272,8 @@ pub(crate) struct NodeCtx<'a> {
     pub(crate) pressed: bool,
     /// Nền gần nhất có vẽ ở các tổ tiên (quyết định màu chữ mặc định).
     pub(crate) backdrop: SurfaceRole,
+    /// Vùng clip của tổ tiên, không tính vùng của chính nút: bóng nằm ngoài rect của vùng cuộn.
+    pub(crate) outer_clip: Option<Rect>,
 }
 
 /// Môi trường của khung mà hàm vẽ canvas đọc (`widgets::canvas::paint`): đúng năm trường cùng tên của
@@ -364,6 +367,28 @@ impl<'a> Painter<'a> {
         self.push(Primitive::Rect(rect));
     }
 
+    /// Thêm khung (nền, viền) của phần tử, kèm bóng của bậc nổi nếu có; clip của painter đang là clip của nút.
+    pub(crate) fn frame(&mut self, ctx: &NodeCtx<'_>, mut rect: RectPrimitive) {
+        let level = self.theme.elevation.level(ctx.style.elevation);
+        if level.shadow.is_none() && level.inner_shadow.is_none() {
+            self.rect(rect);
+            return;
+        }
+        let faded = |mut shadow: BoxShadow| {
+            shadow.color = self.fade(shadow.color, ctx.style.disabled);
+            shadow
+        };
+        if let Some(shadow) = level.shadow.map(faded) {
+            rect = rect.with_shadow(shadow);
+        }
+        if let Some(shadow) = level.inner_shadow.map(faded) {
+            rect = rect.with_inner_shadow(shadow);
+        }
+        self.set_clip(ctx.outer_clip);
+        self.rect(rect);
+        self.set_clip(ctx.node.clip);
+    }
+
     /// Thêm path.
     pub(crate) fn path(&mut self, path: PathPrimitive) {
         self.push(Primitive::Path(path));
@@ -449,6 +474,23 @@ impl<'a> Painter<'a> {
             SurfaceRole::SurfaceVariant => Some(colors.surface_variant),
             SurfaceRole::Primary => Some(colors.primary),
             SurfaceRole::Selection => Some(colors.selection),
+        }
+    }
+
+    /// Vai trò nền của phần tử sau khi tính bậc nổi: nền của bậc thay chỗ trống hay `Surface`, nền khác giữ nguyên.
+    pub(crate) fn surface_of(&self, style: &StyleProps) -> SurfaceRole {
+        let raised = self.theme.elevation.level(style.elevation).surface;
+        match style.surface {
+            SurfaceRole::None | SurfaceRole::Surface if raised != SurfaceRole::None => raised,
+            own => own,
+        }
+    }
+
+    /// Vai trò viền của phần tử: của chính nó, không có thì của bậc nổi.
+    pub(crate) fn border_role(&self, style: &StyleProps) -> BorderRole {
+        match style.border {
+            BorderRole::None => self.theme.elevation.level(style.elevation).border,
+            own => own,
         }
     }
 

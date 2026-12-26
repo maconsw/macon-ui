@@ -106,7 +106,7 @@ pub(crate) fn paint(
     let Some(layout) = ctx.node.rich.as_deref().filter(|_| has_area(content)) else {
         return painted;
     };
-    let backdrop = painter.backdrop_over(ctx.style.surface, ctx.backdrop);
+    let backdrop = painter.backdrop_over(painter.surface_of(ctx.style), ctx.backdrop);
     let origin = content.origin;
     let bottom = origin.y + layout.height();
     let (top, end) = ctx.node.clip.map_or((origin.y, bottom), |clip| {

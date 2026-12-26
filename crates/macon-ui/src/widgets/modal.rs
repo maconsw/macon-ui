@@ -215,13 +215,13 @@ pub(crate) fn paint(
         ));
     }
     let content = content.filter(|c| has_area(c.rect))?;
-    let surface = match ctx.style.surface {
+    let surface = match painter.surface_of(ctx.style) {
         SurfaceRole::None => SurfaceRole::Surface,
         role => role,
     };
     let fill = painter.fade(painter.surface_color(surface)?, disabled);
     let border = painter
-        .border_of(match ctx.style.border {
+        .border_of(match painter.border_role(ctx.style) {
             BorderRole::None => BorderRole::Outline,
             role => role,
         })
@@ -231,6 +231,6 @@ pub(crate) fn paint(
     if let Some((width, color)) = border {
         frame = frame.bordered(width, color);
     }
-    painter.rect(frame);
+    painter.frame(ctx, frame);
     Some(surface)
 }

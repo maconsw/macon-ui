@@ -1,4 +1,4 @@
-//! Light/Dark theme (experimental): tokens for color, corner radius, spacing, text and motion.
+//! Light/Dark theme (experimental): tokens for color, corner radius, elevation, spacing, text and motion.
 //!
 //! All sizes are in dp (the engine's logical unit); times are `Duration`. Colors use
 //! `macon_ui::engine::geometry::Color` (sRGB, opaque; only `scrim` has alpha). Text/background pairs meet WCAG 2.2 AA
@@ -23,12 +23,14 @@
 //! | `scrim` | `scrim` | dimmed background of overlays (modals), has alpha |
 //!
 //! DTCG names are the path `color.<token>` (for example `color.surface-variant`); Rust names stay `snake_case`.
-//! Sizes (`ControlTokens`) correspond to the `dimension.*` group, text to `typography.*`.
+//! Sizes (`ControlTokens`) correspond to the `dimension.*` group, text to `typography.*`, the shadows of `ElevationTokens`
+//! to `shadow.*`.
 
 use crate::engine::geometry::Color;
+use crate::engine::graphics::effect::BoxShadow;
 use crate::engine::text::{FontFamily, TextStyle};
 use crate::styles::{WCAG_AA_NON_TEXT, WCAG_AA_NORMAL_TEXT, contrast_ratio, hex};
-use crate::themes::roles::TextRole;
+use crate::themes::roles::{BorderRole, Elevation, SurfaceRole, TextRole};
 use std::time::Duration;
 
 pub(crate) mod roles;
@@ -343,6 +345,94 @@ impl RadiusTokens {
     }
 }
 
+/// Experimental: What one level of elevation looks like (see [`ElevationTokens`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ElevationLevel {
+    /// Shadow around the element; a blur of 0 gives a sharp, offset shadow.
+    pub shadow: Option<BoxShadow>,
+    /// Shadow inside the element, inside its border.
+    pub inner_shadow: Option<BoxShadow>,
+    /// Background; `None` keeps the element's own.
+    pub surface: SurfaceRole,
+    /// Border; `None` keeps the element's own.
+    pub border: BorderRole,
+}
+
+impl ElevationLevel {
+    /// Experimental: The level of [`Elevation::None`]: no shadow, own background and border.
+    pub const NONE: Self = Self::new(None, None, SurfaceRole::None, BorderRole::None);
+
+    /// Experimental: Build from outer shadow, inner shadow, background and border.
+    pub const fn new(
+        shadow: Option<BoxShadow>,
+        inner_shadow: Option<BoxShadow>,
+        surface: SurfaceRole,
+        border: BorderRole,
+    ) -> Self {
+        Self {
+            shadow,
+            inner_shadow,
+            surface,
+            border,
+        }
+    }
+}
+
+/// Experimental: Elevation scale, used with [`Element::elevation`](crate::components::Element::elevation). In the
+/// built-in dark theme a shadow is hard to see, so its levels also have a border, and the upper two a lighter background.
+///
+/// A shadow is never the only sign of a control's boundary: keep a border or a contrasting background (WCAG 1.4.11).
+///
+/// ```
+/// use macon_ui::components::{BorderRole, SurfaceRole};
+/// use macon_ui::engine::geometry::Color;
+/// use macon_ui::engine::graphics::effect::BoxShadow;
+/// use macon_ui::themes::{ElevationLevel, Theme};
+///
+/// // A sharp shadow, down and to the right, with a strong border.
+/// let mut theme = Theme::light();
+/// let hard = BoxShadow::css(4.0, 4.0, 0.0, 0.0, Color::BLACK);
+/// theme.elevation.low =
+///     ElevationLevel::new(Some(hard), None, SurfaceRole::Surface, BorderRole::Outline);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ElevationTokens {
+    /// Slightly raised (a card).
+    pub low: ElevationLevel,
+    /// Raised (a card under the pointer, a floating toolbar).
+    pub medium: ElevationLevel,
+    /// Floating over the page (a menu, a dialog).
+    pub high: ElevationLevel,
+}
+
+impl ElevationTokens {
+    /// Experimental: Build from three levels: low, medium, high.
+    pub const fn new(low: ElevationLevel, medium: ElevationLevel, high: ElevationLevel) -> Self {
+        Self { low, medium, high }
+    }
+
+    /// Experimental: The level of `elevation`; [`ElevationLevel::NONE`] for [`Elevation::None`].
+    pub const fn level(&self, elevation: Elevation) -> ElevationLevel {
+        match elevation {
+            Elevation::None => ElevationLevel::NONE,
+            Elevation::Low => self.low,
+            Elevation::Medium => self.medium,
+            Elevation::High => self.high,
+        }
+    }
+
+    /// Thang của theme có sẵn: mỗi bậc là (dời xuống, độ nhoè, alpha của bóng đen, nền).
+    fn built_in(levels: [(f32, f32, f32, SurfaceRole); 3], border: BorderRole) -> Self {
+        let [low, medium, high] = levels.map(|(y, blur, alpha, surface)| {
+            let shadow = BoxShadow::css(0.0, y, blur, 0.0, Color::new(0.0, 0.0, 0.0, alpha));
+            ElevationLevel::new(Some(shadow), None, surface, border)
+        });
+        Self::new(low, medium, high)
+    }
+}
+
 /// Experimental: Spacing scale (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -567,7 +657,7 @@ impl MotionTokens {
 
 /// Experimental: The UI token set. The token structs are `#[non_exhaustive]`: outside the crate start from
 /// `Theme::light()`/`dark()` and then assign individual fields, do not build with a struct literal. Dp sizes and
-/// motion are the same in both modes; only colors differ.
+/// motion are the same in both modes; only colors and elevation differ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Theme {
@@ -577,6 +667,8 @@ pub struct Theme {
     pub colors: ColorTokens,
     /// Corner radii.
     pub radius: RadiusTokens,
+    /// Elevation: shadows, background and border of raised elements.
+    pub elevation: ElevationTokens,
     /// Spacing.
     pub spacing: SpacingTokens,
     /// Text.
@@ -617,6 +709,14 @@ impl Theme {
                 selection: hex(0xBBD6FB),
                 scrim: Color::new(0.0, 0.0, 0.0, 0.32),
             },
+            ElevationTokens::built_in(
+                [
+                    (1.0, 3.0, 0.2, SurfaceRole::Surface),
+                    (4.0, 12.0, 0.18, SurfaceRole::Surface),
+                    (12.0, 32.0, 0.24, SurfaceRole::Surface),
+                ],
+                BorderRole::None,
+            ),
         )
     }
 
@@ -651,13 +751,22 @@ impl Theme {
                 selection: hex(0x264F78),
                 scrim: Color::new(0.0, 0.0, 0.0, 0.48),
             },
+            ElevationTokens::built_in(
+                [
+                    (1.0, 3.0, 0.4, SurfaceRole::Surface),
+                    (4.0, 12.0, 0.5, SurfaceRole::SurfaceVariant),
+                    (12.0, 32.0, 0.6, SurfaceRole::SurfaceVariant),
+                ],
+                BorderRole::Decorative,
+            ),
         )
     }
 
-    fn with_colors(mode: ThemeMode, colors: ColorTokens) -> Self {
+    fn with_colors(mode: ThemeMode, colors: ColorTokens, elevation: ElevationTokens) -> Self {
         Self {
             mode,
             colors,
+            elevation,
             radius: RadiusTokens {
                 none: 0.0,
                 small: 4.0,

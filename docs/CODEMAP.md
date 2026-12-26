@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 85 tệp test tích hợp (1716 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 86 tệp test tích hợp (1727 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -291,13 +291,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
   - `src/components/kinds/virtual_list.rs` [8 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L437, `InteractionProps` L421, `KeyCapture` L298, `StyleProps` L92
-  - enum: `BorderRole` L62, `ElementKind` L140, `SurfaceRole` L43, `Tone` L75
-  - `pub use`: `TextRole` L36
+  - struct: `Element` L407, `InteractionProps` L391, `KeyCapture` L268, `StyleProps` L60
+  - enum: `ElementKind` L110, `Tone` L43
+  - `pub use`: `BorderRole` L36, `Elevation` L36, `SurfaceRole` L36, `TextRole` L36
 - Phương thức (`impl Type`):
-  - `ElementKind` (`src/components.rs:250`): `tag` L252
-  - `KeyCapture` (`src/components.rs:313`): `with_tab` L336, `with_escape` L343, `with_arrows` L350, `with_enter` L357, `with_page_keys` L364, `with_home_end` L371, `holds` L378
-  - `Element` (`src/components.rs:455`): `new` L457, `label` L481, `button` L486, `panel` L496, `row` L503, `column` L508, `stack` L513, `scroll_view` L530, `scroll_row` L556, `with_key` L562, `with_child` L569, `key` L575, `kind` L580, `tag` L585, `children` L590, `width` L601, `height` L608, `fill` L618, `padding` L627, `gap` L635, `align` L642, `justify` L649, `min_size` L656, `max_size` L663, `follow_end` L702, `on_end_change` L715, `layout_props` L733, `focusable` L762, `focus_ring` L777, `key_capture` L784, `cursor_icon` L792, `on_context_menu` L820, `tooltip` L850, `interaction_props` L862, `text_role` L922, `font_weight` L937, `font_style` L946, `color` L953, `surface` L960, `border` L967, `radius` L974, `tone` L981, `wrap` L988, `disabled` L1001, `style_props` L1034
+  - `ElementKind` (`src/components.rs:220`): `tag` L222
+  - `KeyCapture` (`src/components.rs:283`): `with_tab` L306, `with_escape` L313, `with_arrows` L320, `with_enter` L327, `with_page_keys` L334, `with_home_end` L341, `holds` L348
+  - `Element` (`src/components.rs:425`): `new` L427, `label` L451, `button` L456, `panel` L466, `row` L473, `column` L478, `stack` L483, `scroll_view` L500, `scroll_row` L526, `with_key` L532, `with_child` L539, `key` L545, `kind` L550, `tag` L555, `children` L560, `width` L571, `height` L578, `fill` L588, `padding` L597, `gap` L605, `align` L612, `justify` L619, `min_size` L626, `max_size` L633, `follow_end` L672, `on_end_change` L685, `layout_props` L703, `focusable` L732, `focus_ring` L747, `key_capture` L754, `cursor_icon` L762, `on_context_menu` L790, `tooltip` L820, `interaction_props` L832, `text_role` L892, `font_weight` L907, `font_style` L916, `color` L923, `surface` L930, `border` L937, `radius` L944, `elevation` L967, `tone` L974, `wrap` L981, `disabled` L994, `style_props` L1027
   - `CanvasPaint` (`src/components/kinds/canvas.rs:39`): `text_size` L72
   - `Canvas` (`src/components/kinds/canvas.rs:215`): `new` L218, `on_event` L233, `focusable` L244, `key_capture` L253, `ime_cursor_area` L261, `cursor` L269, `paint_key` L278
   - `Checkbox` (`src/components/kinds/checkbox.rs:40`): `new` L45, `label` L55, `state` L61
@@ -368,6 +368,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
@@ -730,6 +731,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 13 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `examples_narrow.rs` (theo import; 2 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
@@ -791,11 +793,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/paint.rs` [2 test]: (gốc module, mô tả ở trên)
   - `src/paint/alloc_oracle.rs` (test-only) [10 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
-  - struct: `PaintInput` L75
-  - fn: `paint` L215
-  - `pub use`: `PaintError` L70
+  - struct: `PaintInput` L80
+  - fn: `paint` L220
+  - `pub use`: `PaintError` L75
 - Phương thức (`impl Type`):
-  - `PaintInput` (`src/paint.rs:108`): `new` L110, `with_focused` L166, `with_window_focused` L173, `with_focus_visible` L180, `with_text_generation` L188
+  - `PaintInput` (`src/paint.rs:113`): `new` L115, `with_focused` L171, `with_window_focused` L178, `with_focus_visible` L185, `with_text_generation` L193
 - Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 12
@@ -806,6 +808,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_text.rs` (theo import; 6 test)
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `image.rs` (theo import; 16 test)
   - `image_gpu.rs` (theo import; 10 test)
@@ -823,16 +826,16 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).
 - Tệp: `src/painter.rs`
 - API (mục `pub` cấp tệp gốc `src/painter.rs`):
-  - struct: `NodeCtx` L266, `PaintEnv` L279, `Painter` L289
-  - enum: `PaintError` L23, `PaintPart` L53
-  - type: `Trace` L71 (test-only), `TracedCommand` L66 (test-only)
-  - fn: `corner_radius` L248, `focus_ring_box` L209, `focus_ring_width` L199, `has_area` L222, `non_negative` L243, `overlaps` L235, `scale_alpha` L256, `visible` L194
-  - mod: `counts` L83 (test-only)
+  - struct: `NodeCtx` L267, `PaintEnv` L282, `Painter` L292
+  - enum: `PaintError` L24, `PaintPart` L54
+  - type: `Trace` L72 (test-only), `TracedCommand` L67 (test-only)
+  - fn: `corner_radius` L249, `focus_ring_box` L210, `focus_ring_width` L200, `has_area` L223, `non_negative` L244, `overlaps` L236, `scale_alpha` L257, `visible` L195
+  - mod: `counts` L84 (test-only)
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:311`): `new` L312, `traced` L333 (test-only), `set_owner` L345 (test-only), `set_owner` L350, `set_clip` L353, `snap` L358, `rect` L363, `path` L368, `text` L373, `image` L378, `clip_group` L384, `surface_color` L443, `border_of` L461, `text_color` L471, `backdrop_over` L477, `text_color_over` L483, `on_color_over` L493, `fade` L505, `finish` L513
+  - `Painter` (`src/painter.rs:314`): `new` L315, `traced` L336 (test-only), `set_owner` L348 (test-only), `set_owner` L353, `set_clip` L356, `snap` L361, `rect` L366, `frame` L371, `path` L393, `text` L398, `image` L403, `clip_group` L409, `surface_color` L468, `surface_of` L481, `border_role` L490, `border_of` L503, `text_color` L513, `backdrop_over` L519, `text_color_over` L525, `on_color_over` L535, `fade` L547, `finish` L555
 - `impl Trait for Type`:
-  - `fmt::Display for PaintError` (`src/painter.rs:33`): `fmt`
-  - `std::error::Error for PaintError` (`src/painter.rs:47`): (không có `fn`)
+  - `fmt::Display for PaintError` (`src/painter.rs:34`): `fmt`
+  - `std::error::Error for PaintError` (`src/painter.rs:48`): (không có `fn`)
 - Phụ thuộc: `components`, `id`, `layout_types`, `layouts`, `themes`
 - Được dùng bởi: `dispatch`, `paint`, `widgets`
 - Test đơn vị trong module (`#[test]`): 6
@@ -920,6 +923,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
@@ -1055,8 +1059,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/testing/scripted.rs`: Chạy một [`UiApp`] trên `headless` THẬT của engine với kịch bản input theo thời gian ảo: cùng vòng lặp, `Context`, hẹn giờ và `Proxy` như đường cửa sổ, nhưng không cửa sổ và (với [`UiApp::with_draw`]`(false)`) không GPU. Đo chữ bằng `Context::measure_text` thật nên cần font hệ thống; thiếu font thì chạy trả `Error::Font` (test in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`).
   - `src/testing/targets.rs` [2 test]: [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
 - API (mục `pub` cấp tệp gốc `src/testing/mod.rs`):
-  - fn: `assert_golden` L217, `dump_display_list` L204
-  - `pub use`: `FakeClipboardWrite` L26, `FakeHost` L26, `FiredTimer` L26, `Harness` L25, `HarnessBuilder` L25, `ScriptedRun` L27, `TargetIssue` L28, `TextSizeIssue` L24, `audit_targets` L28, `audit_text_sizes` L24, `click_events` L27, `run_scripted` L27, `run_scripted_app` L27
+  - fn: `assert_golden` L235, `dump_display_list` L222
+  - `pub use`: `FakeClipboardWrite` L27, `FakeHost` L27, `FiredTimer` L27, `Harness` L26, `HarnessBuilder` L26, `ScriptedRun` L28, `TargetIssue` L29, `TextSizeIssue` L25, `audit_targets` L29, `audit_text_sizes` L25, `click_events` L28, `run_scripted` L28, `run_scripted_app` L28
 - Phương thức (`impl Type`):
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
   - `Harness` (`src/testing/harness.rs:50`): `new` L57, `builder` L63, `with_focus_escape` L90, `send` L99, `send_before_redraw` L109, `post` L126, `click` L149, `click_at` L165, `press` L185, `key` L202, `type_text` L215, `ime_preedit` L220, `hover` L228, `scroll_at` L234, `put_clipboard` L242, `set_clipboard_available` L248, `set_clipboard_write` L254, `window_focus` L260, `focused` L265, `click_count` L270, `interactive_ids` L277, `advance` L293, `render` L346, `presented` L360, `exited` L366, `redraw_count` L371, `view_count` L376, `draw_count` L381, `app` L386, `app_mut` L392, `ui_app` L397, `layout` L424, `rect_of` L429, `host` L434
@@ -1096,6 +1100,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `examples_narrow.rs` (theo import; 2 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
@@ -1183,25 +1188,27 @@ Không thiếu `//!` trong các tệp được kiểm.
 ## themes
 
 - Hiển thị: `pub mod`
-- Trách nhiệm: Light/Dark theme (experimental): tokens for color, corner radius, spacing, text and motion.
+- Trách nhiệm: Light/Dark theme (experimental): tokens for color, corner radius, elevation, spacing, text and motion.
 - Tệp:
   - `src/themes.rs` [22 test]: (gốc module, mô tả ở trên)
-  - `src/themes/roles.rs`: Vai trò chữ [`TextRole`]: khoá chọn kiểu chữ trong `Typography`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::TextRole` (`components` re-export).
+  - `src/themes/roles.rs`: Vai trò của chữ, nền, viền và bậc nổi: khoá chọn token trong `Theme`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::{TextRole, SurfaceRole, BorderRole, Elevation}` (`components` re-export).
 - API (mục `pub` cấp tệp gốc `src/themes.rs`):
-  - struct: `ColorTokens` L72, `ContrastCheck` L156, `ControlTokens` L450, `MotionTokens` L540, `RadiusTokens` L323, `SpacingTokens` L349, `StateLayers` L49, `Theme` L573, `Typography` L385
-  - enum: `ColorRole` L115, `ThemeMode` L39
+  - struct: `ColorTokens` L74, `ContrastCheck` L158, `ControlTokens` L540, `ElevationLevel` L351, `ElevationTokens` L401, `MotionTokens` L630, `RadiusTokens` L325, `SpacingTokens` L439, `StateLayers` L51, `Theme` L663, `Typography` L475
+  - enum: `ColorRole` L117, `ThemeMode` L41
 - Phương thức (`impl Type`):
-  - `StateLayers` (`src/themes.rs:58`): `new` L60
-  - `ContrastCheck` (`src/themes.rs:168`): `new` L170, `ratio` L175, `passes` L180
-  - `ColorTokens` (`src/themes.rs:185`): `text_pairs` L187, `all` L208, `named` L227, `role` L241, `contrast_checks` L274
-  - `RadiusTokens` (`src/themes.rs:334`): `new` L336
-  - `SpacingTokens` (`src/themes.rs:362`): `new` L377
-  - `Typography` (`src/themes.rs:404`): `caption_style` L410, `body_style` L415, `title_style` L420, `headline_style` L425, `mono_style` L430, `style_for` L436
-  - `ControlTokens` (`src/themes.rs:486`): `new` L492, `target_sizes` L525
-  - `MotionTokens` (`src/themes.rs:551`): `new` L553
-  - `Theme` (`src/themes.rs:590`): `light` L592, `dark` L624
+  - `StateLayers` (`src/themes.rs:60`): `new` L62
+  - `ContrastCheck` (`src/themes.rs:170`): `new` L172, `ratio` L177, `passes` L182
+  - `ColorTokens` (`src/themes.rs:187`): `text_pairs` L189, `all` L210, `named` L229, `role` L243, `contrast_checks` L276
+  - `RadiusTokens` (`src/themes.rs:336`): `new` L338
+  - `ElevationLevel` (`src/themes.rs:362`): `new` L367
+  - `ElevationTokens` (`src/themes.rs:410`): `new` L412, `level` L417
+  - `SpacingTokens` (`src/themes.rs:452`): `new` L467
+  - `Typography` (`src/themes.rs:494`): `caption_style` L500, `body_style` L505, `title_style` L510, `headline_style` L515, `mono_style` L520, `style_for` L526
+  - `ControlTokens` (`src/themes.rs:576`): `new` L582, `target_sizes` L615
+  - `MotionTokens` (`src/themes.rs:641`): `new` L643
+  - `Theme` (`src/themes.rs:682`): `light` L684, `dark` L724
 - `impl Trait for Type`:
-  - `Default for Theme` (`src/themes.rs:710`): `default`
+  - `Default for Theme` (`src/themes.rs:819`): `default`
 - Phụ thuộc: `styles`
 - Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `painter`, `runtime`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 22
@@ -1217,6 +1224,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_text.rs` (theo import; 6 test)
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
@@ -1386,6 +1394,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 13 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
   - `follow_end.rs` (theo import; 25 test)
@@ -1511,6 +1520,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `image.rs` (theo tên; 16 test)
   - `image_gpu.rs` (theo tên; 10 test)
+  - `elevation.rs` (theo import; 11 test)
 
 ## widgets::label
 
@@ -1598,6 +1608,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `dock_drag.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `focus_visible.rs` (theo import; 30 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `ime_focus.rs` (theo import; 12 test)
@@ -1827,6 +1838,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area_model.rs` (theo tên; 1 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `clipboard.rs` (theo import; 46 test)
+  - `elevation.rs` (theo import; 11 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
   - `font_weight.rs` (theo import; 7 test)
@@ -1859,6 +1871,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_text.rs` (theo import; 6 test)
   - `clipboard.rs` (theo import; 46 test)
   - `dock.rs` (theo import; 31 test)
+  - `elevation.rs` (theo import; 11 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
   - `font_weight.rs` (theo import; 7 test)

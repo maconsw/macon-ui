@@ -65,7 +65,7 @@
 //! | `Canvas.paint_key`; `Canvas.focusable` (effective value: default from `on_event` already applied) | `PAINT` |
 //! | `Canvas.painter`, `Canvas.on_event` (different closure), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | no bit (the painter reruns by K1–K8, not by closure; the other four fields are only used in dispatch) |
 //! | `StyleProps.text`, `font_weight`, `font_style`, `wrap` | `LAYOUT \| PAINT` |
-//! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
+//! | `StyleProps.color`, `border`, `radius`, `elevation`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | no bit (see the note below) |
 //! | `InteractionProps.focus_ring_hidden` | `PAINT` |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
@@ -1506,6 +1506,7 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         surface: old_surface,
         border: old_border,
         radius: old_radius,
+        elevation: old_elevation,
         tone: old_tone,
         wrap: old_wrap,
         disabled: old_disabled,
@@ -1518,6 +1519,7 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         surface: new_surface,
         border: new_border,
         radius: new_radius,
+        elevation: new_elevation,
         tone: new_tone,
         wrap: new_wrap,
         disabled: new_disabled,
@@ -1536,6 +1538,7 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         || old_surface != new_surface
         || old_border != new_border
         || old_radius != new_radius
+        || old_elevation != new_elevation
         || old_tone != new_tone
         || old_disabled != new_disabled
     {
@@ -1756,7 +1759,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
 mod tests {
     use super::*;
     use crate::components::kinds::virtual_list::VirtualRow;
-    use crate::components::{BorderRole, KeyCapture, SurfaceRole, TextRole, Tone};
+    use crate::components::{BorderRole, Elevation, KeyCapture, SurfaceRole, TextRole, Tone};
     use crate::engine::display_list::DisplayList;
     use crate::engine::geometry::{Point, Rect, Size};
     use crate::engine::input::CursorIcon;
@@ -2405,7 +2408,7 @@ mod tests {
         }
     }
 
-    fn style_fields(style: &StyleProps) -> [&'static str; 10] {
+    fn style_fields(style: &StyleProps) -> [&'static str; 11] {
         let StyleProps {
             text: _,
             font_weight: _,
@@ -2414,6 +2417,7 @@ mod tests {
             surface: _,
             border: _,
             radius: _,
+            elevation: _,
             tone: _,
             wrap: _,
             disabled: _,
@@ -2426,6 +2430,7 @@ mod tests {
             "style.surface",
             "style.border",
             "style.radius",
+            "style.elevation",
             "style.tone",
             "style.wrap",
             "style.disabled",
@@ -3158,6 +3163,12 @@ mod tests {
                 "style.radius",
                 base().radius(4.0),
                 base().radius(5.0),
+                PAINT,
+            ),
+            row(
+                "style.elevation",
+                base(),
+                base().elevation(Elevation::Low),
                 PAINT,
             ),
             row("style.tone", base(), base().tone(Tone::Danger), PAINT),

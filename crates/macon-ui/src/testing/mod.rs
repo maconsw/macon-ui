@@ -12,6 +12,7 @@ use std::path::Path;
 
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
+use crate::engine::graphics::effect::BoxShadow;
 use crate::engine::graphics::path::PathStyle;
 use crate::engine::text::{FontStyle, FontWeight};
 
@@ -74,6 +75,20 @@ fn face_suffix(weight: Option<FontWeight>, style: Option<FontStyle>) -> String {
     out
 }
 
+/// Đuôi ` <tên>=<dx>,<dy>/<sigma>/<spread>/<màu>` của một hình có bóng; rỗng khi không có.
+fn shadow_suffix(name: &str, shadow: Option<&BoxShadow>) -> String {
+    shadow.map_or_else(String::new, |s| {
+        format!(
+            " {name}={},{}/{}/{}/{}",
+            num(s.offset.x),
+            num(s.offset.y),
+            num(s.sigma),
+            num(s.spread),
+            color(s.color)
+        )
+    })
+}
+
 fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
     let pad = "  ".repeat(depth);
     for primitive in list.iter() {
@@ -83,9 +98,11 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     || "none".to_owned(),
                     |b| format!("{}/{}", num(b.width), color(b.color)),
                 );
+                let shadows = shadow_suffix("shadow", r.shadow.as_deref())
+                    + &shadow_suffix("inner_shadow", r.inner_shadow.as_deref());
                 let _ = writeln!(
                     out,
-                    "{pad}rect {} fill={} r={} border={border}",
+                    "{pad}rect {} fill={} r={} border={border}{shadows}",
                     rect(r.rect),
                     color(r.fill),
                     num(r.corner_radius)
@@ -196,7 +213,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///   rect ...
 /// ```
 ///
-/// A border prints as `border=<thickness>/<color>`; a viewport as `viewport <shape> bg=<color>`; an image as
+/// A border prints as `border=<thickness>/<color>`; a shadow, only when the rect has it, as
+/// ` shadow=<dx>,<dy>/<sigma>/<spread>/<color>` or ` inner_shadow=...` at the end of the line; a viewport as `viewport <shape> bg=<color>`; an image as
 /// `image <destination> src=<pixel region or all> sampling=<sampling mode> opacity=<opacity>` on one line, without the
 /// texture handle (it is not deterministic between runs); a path as
 /// `path <translation> segments=<segment count> fill=<rule>|stroke=<width> color=<color>` (the path's shape is not

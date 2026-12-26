@@ -33,41 +33,9 @@ use crate::id::Key;
 use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::{ColorRole, Typography};
 
-pub use crate::themes::roles::TextRole;
+pub use crate::themes::roles::{BorderRole, Elevation, SurfaceRole, TextRole};
 
 pub(crate) mod kinds;
-
-/// Experimental: The background color role of an element.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum SurfaceRole {
-    /// No background is painted (transparent).
-    #[default]
-    None,
-    /// The `background` color.
-    Background,
-    /// The `surface` color.
-    Surface,
-    /// The `surface_variant` color.
-    SurfaceVariant,
-    /// The `primary` color.
-    Primary,
-    /// The `selection` color.
-    Selection,
-}
-
-/// Experimental: The border role of an element.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum BorderRole {
-    /// No border.
-    #[default]
-    None,
-    /// Decorative border (`border`, below 3:1, must not be the only signal).
-    Decorative,
-    /// Meaningful border (`outline`, ≥ 3:1).
-    Outline,
-}
 
 /// Experimental: The tone of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -104,6 +72,8 @@ pub struct StyleProps {
     pub border: BorderRole,
     /// Corner radius (dp); `None` follows the theme (Panel: `radius.medium`, Button: `radius.small`, others: 0).
     pub radius: Option<f32>,
+    /// Elevation (see [`Element::elevation`]).
+    pub elevation: Elevation,
     /// Tone (used by buttons only).
     pub tone: Tone,
     /// Lets the label text wrap according to the width.
@@ -973,6 +943,29 @@ impl<Msg> Element<Msg> {
     #[must_use]
     pub fn radius(mut self, r: f32) -> Self {
         self.style.radius = Some(r);
+        self
+    }
+
+    /// Experimental: Raises the element with the shadows, background and border of a level of
+    /// [`Theme::elevation`](crate::themes::Theme::elevation); default [`Elevation::None`], which changes nothing.
+    ///
+    /// - The level's background replaces no background or [`SurfaceRole::Surface`]; another
+    ///   [`surface`](Self::surface) is kept. Its border is used when the element has none.
+    /// - Works on containers (panel, row, column, stack, scroll areas, lists), labels, rich text, images, buttons, text
+    ///   inputs and text areas; on a modal or a popup it raises the frame around the content. A button takes the shadows
+    ///   and the border only (its background follows [`tone`](Self::tone)), a text field the shadows and the background.
+    ///   Other kinds ignore it.
+    /// - It changes no size: the shadow lies outside the element, over what was painted before it and under what comes
+    ///   after it. Leave room for it (`padding`, `gap`) inside a scroll area or a pane, which cut it at their edge.
+    ///
+    /// ```
+    /// use macon_ui::components::{Element, Elevation};
+    /// let card: Element<()> = Element::panel(vec![Element::label("Total")]).elevation(Elevation::Low);
+    /// assert_eq!(card.style_props().elevation, Elevation::Low);
+    /// ```
+    #[must_use]
+    pub fn elevation(mut self, e: Elevation) -> Self {
+        self.style.elevation = e;
         self
     }
 
