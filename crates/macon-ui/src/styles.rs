@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
-use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
+use crate::engine::text::{MAX_FONT_DP, Span, TextAlign, TextStyle};
 use crate::layout_types::intersect;
 
 /// Experimental: The WCAG 2.x AA minimum contrast ratio for normal text.
@@ -128,8 +128,8 @@ pub struct ContrastIssue {
     /// The text color (may have alpha).
     pub fg: Color,
     /// The composited (opaque) background color at the probe point giving the worst contrast for this color: one of the
-    /// points along the first line (see [`audit_text_contrast`]); the first point is `origin + (1, 1)`, or the nearest
-    /// point inside the clip if the text is partly clipped.
+    /// points along the first line (see [`audit_text_contrast`]); the first point is `origin + (1, 1)`, or a point of
+    /// the first line where the alignment puts it, or the nearest point inside the clip if the text is partly clipped.
     pub bg: Color,
     /// The measured contrast ratio.
     pub ratio: f32,
@@ -324,14 +324,14 @@ fn visible_point(clip: &Clip, [x0, y0, x1, y1]: [f32; 4]) -> Option<Point> {
     clip.contains(p).then_some(p)
 }
 
-/// Dời `first` (từ [`probe_point`]) ra khỏi góc bị clip bo góc cắt, tới chỗ còn hiện gần nó trên đoạn thẳng nối
-/// với một điểm hiện được của hộp nhỏ nhất còn giao clip. Hộp nới dần từ `core` (xem [`glyph_core`]: gần chắc
-/// có glyph) tới hộp chữ `extent`, rồi hộp đó thêm `margin` mọi phía, nên điểm dời không rời glyph xa hơn mức
-/// cần. `None` nếu cả hộp lớn nhất cũng bị cắt hết.
+/// Dời `first` (từ [`probe_point`]) ra khỏi góc bị clip bo góc cắt, tới chỗ còn hiện gần nó trên đoạn thẳng nối với một
+/// điểm hiện được của hộp nhỏ nhất còn giao clip. Hộp nới dần từ `core` (xem [`glyph_core`]: gần chắc có glyph; mép
+/// trái cách `origin` một đoạn `core_left`) tới hộp chữ `extent`, rồi hộp đó thêm `margin` mọi phía, nên điểm dời không
+/// rời glyph xa hơn mức cần. `None` nếu cả hộp lớn nhất cũng bị cắt hết.
 fn uncut_probe(
     first: Point,
     origin: Point,
-    core: Size,
+    (core_left, core): (f32, Size),
     extent: Size,
     margin: f32,
     clip: &Clip,
@@ -345,7 +345,12 @@ fn uncut_probe(
     let m = margin.min(CAP);
     let (x, y) = (origin.x, origin.y);
     let stages = [
-        [x, y, x + core.width.min(w), y + core.height.min(h)],
+        [
+            x + core_left,
+            y,
+            x + core_left + core.width.min(w),
+            y + core.height.min(h),
+        ],
         [x, y, x + w, y + h],
         [x - m, y - m, x + w + m, y + h + m],
     ];
@@ -579,8 +584,148 @@ fn glyph_core(shown: &str, style: &TextStyle, spans: &[Span]) -> Size {
     Size::new(width, size)
 }
 
+/// Khung rộng nhất (dp) mà engine còn nhận làm `max_width`; ngoài `0..=` giá trị này là không có khung.
+const MAX_WRAP_DP: f32 = 1_000_000.0;
+
+/// Dòng cứng `line` có đọc từ phải sang trái không: theo ký tự có hướng mạnh đầu tiên, như engine. Ước lượng theo
+/// khối Unicode (engine không lộ hướng dòng): ký tự cách ly hướng (U+2066..U+2069) không được xét.
+fn reads_right_to_left(line: &str) -> bool {
+    line.chars()
+        .find_map(|c| match c {
+            '\u{200e}' => Some(false),
+            '\u{200f}' | '\u{61c}' => Some(true),
+            _ if !c.is_alphabetic() => None,
+            _ => Some(matches!(
+                c,
+                '\u{590}'..='\u{8ff}'
+                    | '\u{fb1d}'..='\u{fdff}'
+                    | '\u{fe70}'..='\u{feff}'
+                    | '\u{10800}'..='\u{10fff}'
+                    | '\u{1e800}'..='\u{1efff}'
+            )),
+        })
+        .unwrap_or(false)
+}
+
+/// Cách một dòng nằm trong khung canh lề (xem [`TextAlign`]).
+#[derive(Clone, Copy)]
+struct LinePlace {
+    /// Phần chỗ trống nằm bên trái dòng: 0 là canh trái, 0,5 là giữa, 1 là canh phải.
+    side: f32,
+    rtl: bool,
+}
+
+impl LinePlace {
+    fn new(align: TextAlign, line: &str) -> Self {
+        let rtl = reads_right_to_left(line);
+        let side = match align {
+            TextAlign::Left => 0.0,
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.0,
+            TextAlign::End if rtl => 0.0,
+            TextAlign::End => 1.0,
+            // `Start`, và biến thể tương lai của engine.
+            _ if rtl => 1.0,
+            _ => 0.0,
+        };
+        Self { side, rtl }
+    }
+
+    /// Mép trái (tính từ gốc chữ) của dòng rộng `line` trong khung rộng `frame`. Dòng rộng hơn khung không dời:
+    /// bám mép trái, hoặc mép phải nếu đọc từ phải sang trái.
+    fn left(self, frame: f32, line: f32) -> f32 {
+        let free = frame - line;
+        if free >= 0.0 {
+            self.side * free
+        } else if self.rtl {
+            free
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Vị trí ngang (tính từ gốc chữ) của chữ bị canh lề dời khỏi gốc trong khung `max_width`.
+struct Shifted {
+    /// Cận ngoài của mọi dòng: mép trái và mép phải.
+    left: f32,
+    right: f32,
+    /// Điểm chắc nằm trong dòng đầu, cách mép dòng 1 dp (hoặc ở giữa dòng).
+    probe: f32,
+    /// Mép trái của [`glyph_core`].
+    core_left: f32,
+}
+
+/// `None` nếu mọi dòng bắt đầu ở gốc chữ, hoặc không có khung `max_width` (xem [`probe_width`]). `extent` là
+/// [`text_extent_bound`], `core` là [`glyph_core`] của cùng đoạn chữ.
+fn shifted_in_frame(shown: &str, style: &TextStyle, extent: Size, core: Size) -> Option<Shifted> {
+    let frame = style
+        .max_width
+        .filter(|w| (0.0..=MAX_WRAP_DP).contains(w))?;
+    let places = || {
+        shown
+            .split(is_line_break)
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| (LinePlace::new(style.align, line), line))
+    };
+    if places().all(|(place, _)| place.side == 0.0 && !place.rtl) {
+        return None;
+    }
+    let (first, _) = places().next()?;
+    // Cận trên bề rộng một ký tự. Dòng chỉ rộng hơn khung khi khung không chứa nổi một ký tự.
+    let glyph = extent.width / shown.chars().count().max(1) as f32;
+    let (left, right) = places().fold(
+        (f32::INFINITY, f32::NEG_INFINITY),
+        |(left, right), (place, line)| {
+            let width = (line.chars().count() as f32 * glyph).min(frame.max(glyph));
+            let x = place.left(frame, width);
+            (left.min(x), right.max(x + width))
+        },
+    );
+    Some(Shifted {
+        left,
+        right,
+        // Như dòng rộng 2 dp: cách mép 1 dp ở hai bên, đúng giữa khi canh giữa.
+        probe: first.left(frame, 2.0) + 1.0,
+        core_left: first.left(frame, core.width),
+    })
+}
+
+/// Điểm của khoảng `from..to` (nới thêm `margin` hai phía nếu khoảng đó bị clip hết) còn trong `clip` theo chiều
+/// ngang và gần `x` nhất.
+fn nearest_visible_x(x: f32, from: f32, to: f32, margin: f32, clip: Option<Rect>) -> f32 {
+    let Some(c) = clip else {
+        return x;
+    };
+    for m in [0.0, margin] {
+        let start = (from - m).max(c.origin.x);
+        let end = (to + m).min(c.origin.x + c.size.width);
+        if start < end {
+            // Mép phải của clip là mở.
+            return x.clamp(start, (end - 0.01).max(start));
+        }
+    }
+    x
+}
+
+/// Bề rộng (từ gốc) để thăm dò dọc dòng đầu: [`first_line_min_width`]. Không có khung mà dòng đầu có thể bị dời
+/// theo dòng dài nhất thì lấy cận dưới của dòng dài nhất: các điểm vẫn nằm trong hộp chữ, nhưng có thể rơi vào
+/// chỗ trống cạnh dòng đầu.
+fn probe_width(shown: &str, style: &TextStyle, spans: &[Span]) -> f32 {
+    let moved = shown
+        .split(is_line_break)
+        .any(|line| LinePlace::new(style.align, line).side > 0.0);
+    if !moved {
+        return first_line_min_width(shown, style, spans);
+    }
+    shown
+        .split(is_line_break)
+        .map(|line| first_line_min_width(line, style, spans))
+        .fold(0.0, f32::max)
+}
+
 /// Các điểm thăm dò của một đoạn chữ: `first` (xem [`probe_point`]) và hai điểm nữa dọc dòng đầu, ở nửa và ở hết
-/// cận dưới chiều rộng `width` (xem [`first_line_min_width`]), cùng hàng với `first`. Điểm nằm ngoài clip
+/// cận dưới chiều rộng `width` (xem [`probe_width`]), cùng hàng với `first`. Điểm nằm ngoài clip
 /// (phần chữ đó bị cắt, không hiện) hoặc trùng điểm đã có thì bỏ.
 fn probe_points(first: Point, origin: Point, width: f32, clip: Option<Rect>) -> Vec<Point> {
     let mut out = vec![first];
@@ -651,15 +796,33 @@ fn audit_walk(
                     continue;
                 }
                 let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
-                let extent = text_extent_bound(drawn_text(&t.text, max_chars), &t.style, &spans);
+                let shown = drawn_text(&t.text, max_chars);
+                let mut extent = text_extent_bound(shown, &t.style, &spans);
                 let margin = ink_margin(&t.style, &spans);
-                let core = glyph_core(drawn_text(&t.text, max_chars), &t.style, &spans);
-                let Some(first) = probe_point(origin, extent, margin, clip.bounds)
-                    .and_then(|p| uncut_probe(p, origin, core, extent, margin, clip))
+                let core = glyph_core(shown, &t.style, &spans);
+                // Góc trên-trái của hộp chữ: là gốc, trừ khi canh lề dời chữ đi.
+                let mut corner = origin;
+                let mut core_left = 0.0;
+                let shifted = shifted_in_frame(shown, &t.style, extent, core);
+                if let Some(s) = &shifted {
+                    corner.x += s.left;
+                    extent.width = s.right - s.left;
+                    core_left = s.core_left - s.left;
+                }
+                let Some(first) = probe_point(corner, extent, margin, clip.bounds)
+                    .map(|p| match &shifted {
+                        Some(s) => {
+                            let (from, to) = (corner.x, corner.x + extent.width);
+                            let x = origin.x + s.probe;
+                            Point::new(nearest_visible_x(x, from, to, margin, clip.bounds), p.y)
+                        }
+                        None => p,
+                    })
+                    .and_then(|p| uncut_probe(p, corner, (core_left, core), extent, margin, clip))
                 else {
                     continue;
                 };
-                let width = first_line_min_width(drawn_text(&t.text, max_chars), &t.style, &spans);
+                let width = probe_width(shown, &t.style, &spans);
                 // Nền: pixel không có chữ. Chữ: pixel có chữ, cùng đi qua chuỗi lớp (chữ vào texture viewport
                 // trước, rồi texture mới ghép xuống). Ngoài viewport hai cách đo trùng `contrast_ratio`.
                 // Màu từng lớp tại mỗi điểm thăm dò tính MỘT lần, dùng chung cho mọi màu hiệu lực của đoạn.
@@ -759,19 +922,28 @@ fn audit_walk(
 /// - A run's background is the color at probe point `origin + (1, 1)`: starting from `clear` (the frame clear color)
 ///   then compositing in turn the rects drawn **before** the run and containing that point. An opaque rect replaces the
 ///   background; a rect with alpha is composited with [`blend_over`].
-/// - A rect only takes effect within its clip area. A run entirely outside the clip (not intersecting the text box
-///   from `origin` rightward/downward) is not visible, so it is not reported. A partly clipped run is still checked,
-///   at a probe point moved into the intersection with the clip (nearest the top-left corner); `ContrastIssue::bg` is
-///   the background at that moved point. The audit has no font to measure with, so the text box is an **upper bound**
+/// - A rect only takes effect within its clip area. A run entirely outside the clip (not intersecting the text box from
+///   `origin` rightward/downward) is not visible, so it is not reported. A partly clipped run is still checked, at a
+///   probe point moved into the intersection with the clip (nearest the top-left corner); `ContrastIssue::bg` is the
+///   background at that moved point. The audit has no font to measure with, so the text box is an **upper bound**
 ///   estimated from the largest font size (including `Span::size`), character count and line count (each character at
 ///   most 4 em wide, each line at most 2 em tall; text with `max_width` counts as at most one character per line):
 ///   short text far from the clip is not probed, but text near the clip may still be reported although it does not
-///   actually touch the clip (over-reporting, no misses). That box is also expanded on **all sides** by a further 1 em
-///   (largest font size) and 1 dp for origin rounding, because the engine places glyphs at
-///   `origin + glyph.x + slot.left` and `origin + glyph.y - slot.top`: negative bearings, marks or tall characters put
-///   glyph shapes left of/above the origin, so text whose origin is just past the clip edge may still show inside the
-///   clip and is not excluded. The 1 em margin is a conservative estimate for common fonts, not a provable bound: a
-///   font with glyphs protruding further may still be missed.
+///   actually touch the clip. With `max_width` the box is placed where the alignment puts the lines (see below). That
+///   box is also expanded on **all sides** by a further 1 em (largest font size) and 1 dp for origin rounding, because
+///   the engine places glyphs at `origin + glyph.x + slot.left` and `origin + glyph.y - slot.top`: negative bearings,
+///   marks or tall characters put glyph shapes left of/above the origin, so text whose origin is just past the clip
+///   edge may still show inside the clip and is not excluded. The 1 em margin is a conservative estimate for common
+///   fonts, not a provable bound: a font with glyphs protruding further may still be missed.
+/// - **Aligned text** ([`TextAlign`]) with a `max_width` is probed where the alignment puts its first line: 1 dp inside
+///   the right edge of `max_width`, or in its middle; `Start` and `End` follow the direction of the line, so
+///   right-to-left text with the default `Start` is probed at the right edge. A line wider than `max_width` is not
+///   moved, as in the engine. Limitations: the direction is estimated from the Unicode block of the first letter and
+///   ignores directional isolates; spaces at the aligned end of a line are part of the line, so the probe can fall on
+///   them. Without `max_width` the engine aligns to the longest line, whose width is not known here: when the text has
+///   several lines and one may be moved, the points on the first row cover a lower bound of the longest line's width
+///   instead of the first line's. They stay inside the text box but may lie beside the first line (over-reporting), and
+///   a first line moved beyond that bound is missed when the background changes there.
 /// - A viewport is a separate layer (the engine paints its content and text into a texture then composites the texture
 ///   onto the frame): its background is `background` and the rects inside, composited onto the background below **at
 ///   each probe point**, so a transparent viewport over a background that varies with position still yields the right
@@ -817,15 +989,14 @@ fn audit_walk(
 ///   (sorting spans by position, then merging colors with a hash table); there is no spatial index yet for lists with
 ///   very many rects (see the `bench_*` benches marked `#[ignore]`).
 /// - Limitation: there is no layout so the whole text box is not scanned. Each run is probed at most at 3 points on the
-///   first line: `origin + (1, 1)` and two points at half and at the end of a LOWER bound of the first line's width
-///   (number of characters before the hard line break × smallest font size × 0.25 em), so the points lie inside real
-///   text and cause no over-reporting; each color takes the WORST contrast over those points, and `ContrastIssue::bg`
-///   is the background at the worst point. Text beyond the lower bound, later lines, and text wrapping by `max_width`
-///   (only the first point probed) are still not scanned: an empty result does **not** prove all text has passing
-///   contrast when the background changes within a run.
-///   The threshold is [`WCAG_AA_NORMAL_TEXT`] (4.5) for every text size, not yet
-///   relaxed to 3.0 for large text (WCAG: ≥ 18 pt or ≥ 14 pt bold), so large text may be reported more strictly than
-///   the standard.
+///   first line: `origin + (1, 1)` (for aligned text, see above) and two points at half and at the end of a LOWER bound
+///   of the first line's width (number of characters before the hard line break × smallest font size × 0.25 em), so the
+///   points lie inside real text and cause no over-reporting; each color takes the WORST contrast over those points,
+///   and `ContrastIssue::bg` is the background at the worst point. Text beyond the lower bound, later lines, and text
+///   wrapping by `max_width` (only the first point probed) are still not scanned: an empty result does **not** prove
+///   all text has passing contrast when the background changes within a run. The threshold is [`WCAG_AA_NORMAL_TEXT`]
+///   (4.5) for every text size, not yet relaxed to 3.0 for large text (WCAG: ≥ 18 pt or ≥ 14 pt bold), so large text
+///   may be reported more strictly than the standard.
 /// - Rounded rects are tested against their actual rounded shape (`corner_radius` limited as in the engine): a probe
 ///   point in a rounded-off corner does not take that rect's color. Only the rect's fill color is considered (borders
 ///   are not counted; antialiased rounded edges are not modeled, a probe point is treated as fully inside or outside).
@@ -2266,6 +2437,142 @@ mod tests {
                 ok,
                 "{spans:?}"
             );
+        }
+    }
+
+    // ---- Canh lề (#145) ----
+
+    use crate::engine::text::TextSystem;
+
+    const ALIGNS: [TextAlign; 5] = [
+        TextAlign::Start,
+        TextAlign::Left,
+        TextAlign::Center,
+        TextAlign::Right,
+        TextAlign::End,
+    ];
+
+    fn aligned(x: f32, s: &str, width: Option<f32>, align: TextAlign) -> TextPrimitive {
+        let mut style = TextStyle::new(14.0).with_align(align);
+        if let Some(w) = width {
+            style = style.with_max_width(w);
+        }
+        TextPrimitive::new(Point::new(x, 5.0), s, Color::BLACK, style)
+    }
+
+    /// Số lỗi của chữ đen `t` trên trang trắng có các dải đen `bands` (từ x tới x).
+    fn issues_over_bands(t: &TextPrimitive, bands: &[(f32, f32)]) -> usize {
+        let mut l = DisplayList::new();
+        for &(from, to) in bands {
+            fill(&mut l, rect(from, 0.0, to - from, 500.0), Color::BLACK);
+        }
+        l.push_text(t.clone());
+        audit_text_contrast(&l, Color::WHITE).len()
+    }
+
+    #[test]
+    fn audit_probes_aligned_text_where_the_engine_puts_its_first_line() {
+        // Vị trí thật lấy từ bố cục của engine: nền đen đúng dưới dòng đầu thì phải báo, nền đen ở mọi chỗ
+        // khác thì không. Phông không có chữ Do Thái, nhưng hướng dòng không phụ thuộc glyph.
+        let mut fonts = TextSystem::with_font_data(
+            include_bytes!("../examples/gallery_render/fonts/BeVietnamPro-Regular.ttf").to_vec(),
+        )
+        .expect("nạp được phông kèm repo");
+        let cases = [
+            ("Hello", Some(300.0)),
+            ("שלום", Some(300.0)),
+            ("12 שלום", Some(300.0)),
+            ("one two three four five six", Some(80.0)),
+            ("שלום שלום שלום שלום שלום", Some(80.0)),
+            // Khung hẹp hơn một ký tự: dòng không dời.
+            ("W", Some(3.0)),
+            ("ש", Some(3.0)),
+            // Một dòng, không có khung: canh lề không dời gì. Giá trị quá lớn cũng là không có khung.
+            ("Hello", None),
+            ("Hello", Some(f32::INFINITY)),
+        ];
+        for (s, width) in cases {
+            for align in ALIGNS {
+                let t = aligned(40.0, s, width, align);
+                let layout = fonts.layout_text(s, &t.style, &[]).expect("dàn được");
+                let rects = layout.selection_rects(0..s.len()).expect("chọn được");
+                let top = rects[0].origin.y;
+                let (left, right) = rects
+                    .iter()
+                    .filter(|r| r.origin.y == top)
+                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), b| {
+                        (l.min(b.origin.x), r.max(b.origin.x + b.size.width))
+                    });
+                let (left, right) = (40.0 + left, 40.0 + right);
+                let what = format!("{s:?} {width:?} {align:?}: dòng đầu {left}..{right}");
+                assert_eq!(issues_over_bands(&t, &[(left, right)]), 1, "sót, {what}");
+                let around = [(-1000.0, left), (right, 2000.0)];
+                assert_eq!(issues_over_bands(&t, &around), 0, "báo thừa, {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn audit_does_not_drop_aligned_text_as_clipped_when_it_shows_far_from_the_origin() {
+        // Khung rộng 1000 dp: chữ ngắn nằm xa gốc, ngoài hộp ước lượng tính từ gốc.
+        for (align, s, area) in [
+            (TextAlign::Right, "ab", rect(960.0, 0.0, 40.0, 40.0)),
+            (TextAlign::End, "ab", rect(960.0, 0.0, 40.0, 40.0)),
+            (TextAlign::Center, "ab", rect(480.0, 0.0, 40.0, 40.0)),
+            (TextAlign::Start, "שב", rect(960.0, 0.0, 40.0, 40.0)),
+        ] {
+            let t = aligned(0.0, s, Some(1000.0), align);
+            let clipped = |area: Rect| {
+                let mut inner = DisplayList::new();
+                inner.push_text(t.clone());
+                let mut l = DisplayList::new();
+                l.push_clip(ClipGroup::new(ClipShape::Rect(area), inner).unwrap());
+                audit_text_contrast(&l, Color::BLACK).len()
+            };
+            assert_eq!(clipped(area), 1, "{align:?} {s:?}");
+            // Clip chỉ giữ phần quanh gốc: chữ không hiện nên không báo.
+            assert_eq!(clipped(rect(0.0, 0.0, 40.0, 40.0)), 0, "{align:?} {s:?}");
+        }
+    }
+
+    #[test]
+    fn audit_moves_the_probe_of_partly_clipped_aligned_text_to_the_nearest_visible_point() {
+        // Chữ canh phải tới x = 200; clip cắt ở 190. Hộp ước lượng rộng hơn chữ nhiều, nên phải đọc nền ở gần
+        // mép phải còn hiện (đen), không phải ở mép trái của hộp (trắng).
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(180.0, 0.0, 10.0, 40.0), Color::BLACK);
+        inner.push_text(aligned(0.0, "abcd", Some(200.0), TextAlign::Right));
+        let mut l = DisplayList::new();
+        let shape = ClipShape::Rect(rect(0.0, 0.0, 190.0, 40.0));
+        l.push_clip(ClipGroup::new(shape, inner).unwrap());
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+    }
+
+    #[test]
+    fn audit_moves_the_probe_of_right_aligned_text_out_of_a_cut_corner() {
+        // Chữ canh phải kết thúc trong góc phải đã cắt: điểm dời phải ở phần còn hiện gần đó (đen), không ở
+        // nửa trái của thẻ (trắng).
+        let area = rect(0.0, 0.0, 200.0, 200.0);
+        let mut inner = DisplayList::new();
+        fill(&mut inner, area, Color::WHITE);
+        fill(&mut inner, rect(120.0, 0.0, 80.0, 60.0), Color::BLACK);
+        inner.push_text(aligned(0.0, "abcdefgh", Some(200.0), TextAlign::Right));
+        let l = rounded_clip(area, 40.0, inner);
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, Color::BLACK);
+    }
+
+    #[test]
+    fn audit_probes_the_width_of_the_longest_line_when_a_shorter_first_line_is_shifted() {
+        // Không có khung thì dòng ngắn dời theo dòng dài nhất: 20 ký tự cỡ 14 rộng ít nhất 70 dp.
+        let s = "ab\nabcdefghijklmnopqrst";
+        let band = [(60.0, 70.0)];
+        for align in [TextAlign::Center, TextAlign::Right, TextAlign::End] {
+            assert_eq!(issues_over_bands(&aligned(0.0, s, None, align), &band), 1);
+        }
+        for align in [TextAlign::Start, TextAlign::Left] {
+            assert_eq!(issues_over_bands(&aligned(0.0, s, None, align), &band), 0);
         }
     }
 }

@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 85 tệp test tích hợp (1726 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 565 `#[test]` trong `src/`, 85 tệp test tích hợp (1726 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -1016,13 +1016,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp: `src/styles.rs`
 - API (mục `pub` cấp tệp gốc `src/styles.rs`):
   - struct: `ContrastIssue` L123
-  - fn: `audit_text_contrast` L841, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
+  - fn: `audit_text_contrast` L1012, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
   - const: `WCAG_AA_NON_TEXT` L21, `WCAG_AA_NORMAL_TEXT` L17
 - Phương thức (`impl Type`):
   - `ContrastIssue` (`src/styles.rs:140`): `new` L142
 - Phụ thuộc: `layout_types`
 - Được dùng bởi: `themes`
-- Test đơn vị trong module (`#[test]`): 65
+- Test đơn vị trong module (`#[test]`): 70
 - Test tích hợp (`tests/`):
   - `canvas.rs` (theo import; 57 test)
   - `checkbox.rs` (theo import; 19 test)
@@ -1054,11 +1054,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/testing/audit.rs`: Kiểm tra cỡ chữ trên `DisplayList` (WCAG: chữ giao diện không nhỏ hơn mức tối thiểu).
   - `src/testing/harness.rs` [2 test]: [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
   - `src/testing/host.rs`: [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
-  - `src/testing/mod.rs` [8 test]: (gốc module, mô tả ở trên)
+  - `src/testing/mod.rs` [9 test]: (gốc module, mô tả ở trên)
   - `src/testing/scripted.rs`: Chạy một [`UiApp`] trên `headless` THẬT của engine với kịch bản input theo thời gian ảo: cùng vòng lặp, `Context`, hẹn giờ và `Proxy` như đường cửa sổ, nhưng không cửa sổ và (với [`UiApp::with_draw`]`(false)`) không GPU. Đo chữ bằng `Context::measure_text` thật nên cần font hệ thống; thiếu font thì chạy trả `Error::Font` (test in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`).
   - `src/testing/targets.rs` [2 test]: [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
 - API (mục `pub` cấp tệp gốc `src/testing/mod.rs`):
-  - fn: `assert_golden` L218, `dump_display_list` L205
+  - fn: `assert_golden` L223, `dump_display_list` L210
   - `pub use`: `FakeClipboardWrite` L26, `FakeHost` L26, `FiredTimer` L26, `Harness` L25, `HarnessBuilder` L25, `ScriptedRun` L27, `TargetIssue` L28, `TextSizeIssue` L24, `audit_targets` L28, `audit_text_sizes` L24, `click_events` L27, `run_scripted` L27, `run_scripted_app` L27
 - Phương thức (`impl Type`):
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
@@ -1074,7 +1074,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `App for Counting` (`src/testing/scripted.rs:47`): `event`
 - Phụ thuộc: `app`, `components`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
 - Được dùng bởi: (không module nào trong crate)
-- Test đơn vị trong module (`#[test]`): 12
+- Test đơn vị trong module (`#[test]`): 13
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 32 test)
   - `bench_list_frames.rs` (theo import; 2 test)
