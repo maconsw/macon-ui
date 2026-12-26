@@ -514,3 +514,33 @@ fn offscreen_a_failed_upload_shows_the_failure_state() {
         assert_eq!(picture_pixels(&frame), 0, "{shown}");
     }
 }
+
+/// Ảnh có bán kính, và ảnh trong thẻ `clip_children`: góc trong suốt tới nền, giữa và cạnh vẫn là ảnh.
+#[test]
+fn offscreen_a_radius_rounds_the_picture() {
+    let Some(mut r) = renderer() else { return };
+    let texture = r.create_texture(&solid(40, 40, RED)).expect("texture");
+    let image = |source| El::image(Image::new(source));
+    let rounded = |source| at(8.0, 8.0, image(source).radius(20.0));
+    let card = |source| {
+        let card = El::column(vec![image(source)])
+            .radius(20.0)
+            .clip_children(true);
+        at(8.0, 8.0, card)
+    };
+    let builds: [&dyn Fn(ImageSource) -> El; 2] = [&rounded, &card];
+    for build in builds {
+        for scale in [1.0f32, 1.5] {
+            let empty = draw(&mut r, &build(ImageSource::placeholder(40, 40)), scale);
+            let frame = draw(&mut r, &build(ImageSource::new(texture, 40, 40)), scale);
+            let px = |v: f32| (v * scale).round() as u32;
+            for (x, y) in [(9.0, 9.0), (46.0, 9.0), (9.0, 46.0), (46.0, 46.0)] {
+                let (x, y) = (px(x), px(y));
+                assert_eq!(frame.pixel(x, y), empty.pixel(x, y), "góc ({x}, {y})");
+            }
+            for (x, y) in [(28.0, 28.0), (28.0, 10.0), (10.0, 28.0), (45.0, 28.0)] {
+                assert_eq!(frame.pixel(px(x), px(y)), RED, "({x}, {y}) @{scale}");
+            }
+        }
+    }
+}

@@ -1456,7 +1456,7 @@ pub(crate) fn paint<Msg>(
     let colors = &theme.colors;
     let disabled = ctx.style.disabled;
     let radius = corner_radius(ctx.style, theme.radius.small);
-    let own = match ctx.style.surface {
+    let own = match painter.surface_of(ctx.style) {
         SurfaceRole::None => SurfaceRole::Surface,
         role => role,
     };
@@ -1480,11 +1480,10 @@ pub(crate) fn paint<Msg>(
         .border_of(BorderRole::Outline)
         .map(|(w, c)| (w, if plain_ground { c } else { on_color }));
     let (border_w, border_c) = border.unwrap_or((1.0, colors.outline));
-    painter.rect(
-        RectPrimitive::new(ctx.node.rect, painter.fade(fill, disabled))
-            .rounded(radius)
-            .bordered(border_w, painter.fade(border_c, disabled)),
-    );
+    let base = RectPrimitive::new(ctx.node.rect, painter.fade(fill, disabled))
+        .rounded(radius)
+        .bordered(border_w, painter.fade(border_c, disabled));
+    painter.frame(ctx, base);
     let content = ctx.node.content;
     let clip = frame.map_or_else(
         || ctx.node.clip.map_or(content, |c| intersect(c, content)),

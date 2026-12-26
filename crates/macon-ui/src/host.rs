@@ -15,7 +15,7 @@ use crate::engine::graphics::texture::TextureHandle;
 use crate::engine::input::CursorIcon;
 use crate::engine::platform::{Context, RedrawMode, SystemTheme, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
-use crate::engine::text::{TextStyle, TextSystem};
+use crate::engine::text::{FontFamily, FontId, TextStyle, TextSystem};
 
 /// Experimental: Measures text size (dp). Layout depends only on this trait so it can be tested without fonts: the
 /// real implementation wraps the engine's `TextSystem::measure`/`Context::measure_text`, the test one uses
@@ -153,6 +153,24 @@ pub trait UiHost {
     fn system_theme(&self) -> Option<SystemTheme> {
         None
     }
+    /// Experimental: Loads a font file (TTF, OTF, TTC) from memory like the engine's `Context::load_font`: takes effect
+    /// immediately, and [`UiHost::text_generation`] changes. The id is that of the first face of a TTC. Default `Err(Error::Font(..))`: the host loads no fonts.
+    fn load_font(&mut self, font_data: Vec<u8>) -> Result<FontId, Error> {
+        let _ = font_data;
+        Err(no_fonts())
+    }
+    /// Experimental: The font of the operating system with exactly this family name (the engine's
+    /// `Context::system_font`). Default `None`.
+    fn system_font(&mut self, family_name: &str) -> Option<FontId> {
+        let _ = family_name;
+        None
+    }
+    /// Experimental: Makes `font` the generic family `family` (the engine's `Context::set_generic`);
+    /// [`UiHost::text_generation`] changes. Default `Err(Error::Font(..))`.
+    fn set_generic(&mut self, family: FontFamily, font: FontId) -> Result<(), Error> {
+        let _ = (family, font);
+        Err(no_fonts())
+    }
     /// Experimental: Creates a texture from `image` like the engine's `Context::create_texture`: takes effect
     /// immediately, the GPU result arrives later as `PlatformEvent::TextureStatus`. Default `Err(Error::Device(..))`:
     /// the host has no renderer.
@@ -185,6 +203,11 @@ pub trait UiHost {
 /// Lỗi của các hàm texture mặc định của [`UiHost`].
 fn no_textures() -> Error {
     Error::Device("this UI host has no GPU renderer".into())
+}
+
+/// Lỗi của các hàm phông mặc định của [`UiHost`].
+fn no_fonts() -> Error {
+    Error::Font("this UI host cannot load fonts".into())
 }
 
 impl UiHost for Context<'_> {
@@ -238,6 +261,15 @@ impl UiHost for Context<'_> {
     }
     fn system_theme(&self) -> Option<SystemTheme> {
         Context::system_theme(self)
+    }
+    fn load_font(&mut self, font_data: Vec<u8>) -> Result<FontId, Error> {
+        Context::load_font(self, font_data)
+    }
+    fn system_font(&mut self, family_name: &str) -> Option<FontId> {
+        Context::system_font(self, family_name)
+    }
+    fn set_generic(&mut self, family: FontFamily, font: FontId) -> Result<(), Error> {
+        Context::set_generic(self, family, font)
     }
     fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
         Context::create_texture(self, image)

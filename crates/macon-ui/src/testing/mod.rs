@@ -12,6 +12,7 @@ use std::path::Path;
 
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
+use crate::engine::graphics::effect::BoxShadow;
 use crate::engine::graphics::path::PathStyle;
 use crate::engine::text::{FontStyle, FontWeight, TextAlign};
 
@@ -74,6 +75,20 @@ fn face_suffix(weight: Option<FontWeight>, style: Option<FontStyle>) -> String {
     out
 }
 
+/// Đuôi ` <tên>=<dx>,<dy>/<sigma>/<spread>/<màu>` của một hình có bóng; rỗng khi không có.
+fn shadow_suffix(name: &str, shadow: Option<&BoxShadow>) -> String {
+    shadow.map_or_else(String::new, |s| {
+        format!(
+            " {name}={},{}/{}/{}/{}",
+            num(s.offset.x),
+            num(s.offset.y),
+            num(s.sigma),
+            num(s.spread),
+            color(s.color)
+        )
+    })
+}
+
 fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
     let pad = "  ".repeat(depth);
     for primitive in list.iter_flat() {
@@ -83,9 +98,11 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     || "none".to_owned(),
                     |b| format!("{}/{}", num(b.width), color(b.color)),
                 );
+                let shadows = shadow_suffix("shadow", r.shadow.as_deref())
+                    + &shadow_suffix("inner_shadow", r.inner_shadow.as_deref());
                 let _ = writeln!(
                     out,
-                    "{pad}rect {} fill={} r={} border={border}",
+                    "{pad}rect {} fill={} r={} border={border}{shadows}",
                     rect(r.rect),
                     color(r.fill),
                     num(r.corner_radius)
@@ -151,6 +168,11 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     ClipShape::Rect(r) => {
                         let _ = writeln!(out, "{pad}clip {}", rect(*r));
                     }
+                    ClipShape::RoundedRect {
+                        rect: r, radius, ..
+                    } => {
+                        let _ = writeln!(out, "{pad}clip {} r={}", rect(*r), num(*radius));
+                    }
                     other => {
                         let _ = writeln!(out, "{pad}clip other({other:?})");
                     }
@@ -185,7 +207,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///
 /// Numbers are printed with 2 decimals, colors as `#RRGGBBAA` (a color with a NaN channel prints `nan`), text with
 /// `{:?}`. Each text span prints one more line indented by 2 spaces right below the `text` line:
-/// `span <start>..<end> size=<size or -> color=<color or ->` (UTF-8 byte range). An unknown clip shape (future
+/// `span <start>..<end> size=<size or -> color=<color or ->` (UTF-8 byte range). A rounded clip ends with
+/// ` r=<radius>`. An unknown clip shape (future
 /// variant) prints `clip other(<Debug>)`, an unknown primitive `other`:
 ///
 /// Weight and slant style are printed only when not default, at the end of the line: ` weight=<wght>` then
@@ -202,7 +225,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///   rect ...
 /// ```
 ///
-/// A border prints as `border=<thickness>/<color>`; a viewport as `viewport <shape> bg=<color>`; an image as
+/// A border prints as `border=<thickness>/<color>`; a shadow, only when the rect has it, as
+/// ` shadow=<dx>,<dy>/<sigma>/<spread>/<color>` or ` inner_shadow=...` at the end of the line; a viewport as `viewport <shape> bg=<color>`; an image as
 /// `image <destination> src=<pixel region or all> sampling=<sampling mode> opacity=<opacity>` on one line, without the
 /// texture handle (it is not deterministic between runs); a path as
 /// `path <translation> segments=<segment count> fill=<rule>|stroke=<width> color=<color>` (the path's shape is not

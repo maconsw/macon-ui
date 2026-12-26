@@ -33,41 +33,9 @@ use crate::id::Key;
 use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::{ColorRole, Typography};
 
-pub use crate::themes::roles::TextRole;
+pub use crate::themes::roles::{BorderRole, Elevation, SurfaceRole, TextRole};
 
 pub(crate) mod kinds;
-
-/// Experimental: The background color role of an element.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum SurfaceRole {
-    /// No background is painted (transparent).
-    #[default]
-    None,
-    /// The `background` color.
-    Background,
-    /// The `surface` color.
-    Surface,
-    /// The `surface_variant` color.
-    SurfaceVariant,
-    /// The `primary` color.
-    Primary,
-    /// The `selection` color.
-    Selection,
-}
-
-/// Experimental: The border role of an element.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum BorderRole {
-    /// No border.
-    #[default]
-    None,
-    /// Decorative border (`border`, below 3:1, must not be the only signal).
-    Decorative,
-    /// Meaningful border (`outline`, ≥ 3:1).
-    Outline,
-}
 
 /// Experimental: The tone of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -104,6 +72,8 @@ pub struct StyleProps {
     pub border: BorderRole,
     /// Corner radius (dp); `None` follows the theme (Panel: `radius.medium`, Button: `radius.small`, others: 0).
     pub radius: Option<f32>,
+    /// Elevation (see [`Element::elevation`]).
+    pub elevation: Elevation,
     /// Tone (used by buttons only).
     pub tone: Tone,
     /// Lets the label text wrap according to the width.
@@ -704,6 +674,31 @@ impl<Msg> Element<Msg> {
         self
     }
 
+    /// Experimental: Cuts the children at the edge of this element, following its rounded corners
+    /// ([`radius`](Self::radius), or the default of its kind) and staying inside its border; default `false`. Use it for a
+    /// card with a picture or a colored header that reaches its edge.
+    ///
+    /// - What is cut cannot be clicked either, but the corners count as square for the pointer.
+    /// - Scroll areas always cut their children, at a square edge; with `true` that edge follows their radius.
+    /// - Children may still draw a focus ring over a rounded corner, so that the ring stays whole.
+    /// - The engine follows at most four rounded cuts inside each other, those of a canvas included. Beyond that the
+    ///   outermost ones cut a square edge.
+    /// - A color of the element can show as a thin line, up to one pixel wide, along a rounded edge that a child covers.
+    /// - Modals, popups and elements without children ignore it. An image follows its own radius without this.
+    ///
+    /// ```
+    /// use macon_ui::components::Element;
+    /// use macon_ui::layouts::Insets;
+    /// let banner: Element<()> = Element::label("Banner");
+    /// let card = Element::panel(vec![banner]).padding(Insets::ZERO).radius(12.0).clip_children(true);
+    /// assert!(card.layout_props().clip_children);
+    /// ```
+    #[must_use]
+    pub fn clip_children(mut self, yes: bool) -> Self {
+        self.layout.clip_children = yes;
+        self
+    }
+
     /// Experimental: Message for when a scroll area reaches or leaves its end, whether or not it
     /// [follows the end](Self::follow_end). `f` receives `true` at the end (also when everything fits), `false` when there
     /// is more to see after the visible part.
@@ -977,6 +972,30 @@ impl<Msg> Element<Msg> {
     #[must_use]
     pub fn radius(mut self, r: f32) -> Self {
         self.style.radius = Some(r);
+        self
+    }
+
+    /// Experimental: Raises the element with the shadows, background and border of a level of
+    /// [`Theme::elevation`](crate::themes::Theme::elevation); default [`Elevation::None`], which changes nothing.
+    ///
+    /// - The level's background replaces no background or [`SurfaceRole::Surface`]; another
+    ///   [`surface`](Self::surface) is kept. Its border is used when the element has none: the outline that a
+    ///   [`Tone::Secondary`] button, a modal and a popup have by default is kept.
+    /// - Works on containers (panel, row, column, stack, scroll areas, lists), labels, rich text, images, buttons, text
+    ///   inputs and text areas; on a modal or a popup it raises the frame around the content. A button takes the shadows
+    ///   and the border only (its background follows [`tone`](Self::tone)), a text field the shadows and the background.
+    ///   Other kinds ignore it.
+    /// - It changes no size: the shadow lies outside the element, over what was painted before it and under what comes
+    ///   after it. Leave room for it (`padding`, `gap`) inside a scroll area or a pane, which cut it at their edge.
+    ///
+    /// ```
+    /// use macon_ui::components::{Element, Elevation};
+    /// let card: Element<()> = Element::panel(vec![Element::label("Total")]).elevation(Elevation::Low);
+    /// assert_eq!(card.style_props().elevation, Elevation::Low);
+    /// ```
+    #[must_use]
+    pub fn elevation(mut self, e: Elevation) -> Self {
+        self.style.elevation = e;
         self
     }
 

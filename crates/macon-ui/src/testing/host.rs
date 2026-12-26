@@ -11,7 +11,7 @@ use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
 use crate::engine::platform::{PlatformEvent, RedrawMode, SystemTheme};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
-use crate::engine::text::TextStyle;
+use crate::engine::text::{FontFamily, FontId, TextStyle, TextSystem};
 use crate::engine::time::Instant;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::widgets::text_input::CaretMetrics;
@@ -66,6 +66,10 @@ pub enum FiredTimer {
 ///
 /// `Debug` prints only the clipboard's length, not its content.
 ///
+/// Fonts ([`UiHost::load_font`], [`UiHost::set_generic`]) go to a real engine `TextSystem` without the fonts of the
+/// machine: a broken file is an error, a good one gives a real `FontId` and changes the text generation. The text
+/// measurer above does not use them, and [`UiHost::system_font`] always finds nothing.
+///
 /// All `TimerId`s are issued by the same real engine `Scheduler` so they are unique within a `FakeHost`. `proxy()`
 /// is always `None` (the engine does not allow building a `Proxy` from outside).
 pub struct FakeHost {
@@ -73,6 +77,8 @@ pub struct FakeHost {
     caret: Option<Box<dyn CaretMetrics>>,
     /// Thế hệ chữ trả ở [`UiHost::text_generation`]: tăng mỗi lần bản đo chữ hay bản đo con trỏ đổi.
     text_generation: u64,
+    /// Phông app đã nạp; dựng ở lần nạp đầu.
+    fonts: Option<TextSystem>,
     now: Instant,
     scheduler: Scheduler,
     kinds: HashMap<TimerId, bool>,
@@ -118,6 +124,7 @@ impl FakeHost {
             measure: Box::new(m),
             caret: None,
             text_generation: 0,
+            fonts: None,
             now: Instant::now(),
             scheduler: Scheduler::new(),
             kinds: HashMap::new(),
@@ -444,6 +451,20 @@ impl UiHost for FakeHost {
 
     fn text_generation(&self) -> u64 {
         self.text_generation
+    }
+
+    fn load_font(&mut self, font_data: Vec<u8>) -> Result<FontId, Error> {
+        let fonts = self.fonts.get_or_insert_with(TextSystem::deterministic);
+        let font = fonts.load_font(font_data)?;
+        self.bump_text_generation();
+        Ok(font)
+    }
+
+    fn set_generic(&mut self, family: FontFamily, font: FontId) -> Result<(), Error> {
+        let fonts = self.fonts.get_or_insert_with(TextSystem::deterministic);
+        fonts.set_generic(family, font)?;
+        self.bump_text_generation();
+        Ok(())
     }
 
     fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {

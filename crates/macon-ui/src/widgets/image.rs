@@ -1,6 +1,9 @@
 //! The image element (U-IMAGE): places an application texture into the content area on the pixel grid and draws it over
 //! a `surface` background.
 //!
+//! With [`Element::radius`](crate::components::Element::radius) the picture is cut at the rounded corners of the element,
+//! inside its border.
+//!
 //! The description type is in `components/kinds/image.rs`. The application creates textures with
 //! [`UiCx::create_texture`](crate::app::UiCx::create_texture), keeps and destroys them itself. A placeholder
 //! ([`ImageSource::placeholder`]), a destroyed or broken texture (`TextureStatus::Failed`) only shows the `surface`
@@ -13,7 +16,7 @@ use crate::components::SurfaceRole;
 use crate::engine::display_list::ImagePrimitive;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::layout_types::intersect;
-use crate::painter::{NodeCtx, Painter};
+use crate::painter::{NodeCtx, Painter, corner_radius};
 use crate::widgets::panel;
 
 /// Phần hụt (pixel) của cỡ phát ra. Engine lấy cỡ đích bằng `ceil(dp × scale)`, nên cỡ đúng `n / scale` có thể thành
@@ -90,7 +93,15 @@ pub(crate) fn paint(
     if let Some(region) = source.region {
         primitive = primitive.with_source(region);
     }
+    // Ảnh theo góc bo của phần tử, phía trong viền; không đặt bán kính thì như trước.
+    let outer = painter.round();
+    let radius = corner_radius(ctx.style, 0.0);
+    if radius > 0.0 {
+        let round = painter.add_round(ctx, radius);
+        painter.set_round(round);
+    }
     painter.image(primitive);
+    painter.set_round(outer);
     surface
 }
 

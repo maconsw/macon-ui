@@ -4367,6 +4367,7 @@ mod tests {
             hovered: false,
             pressed: false,
             backdrop: crate::components::SurfaceRole::Surface,
+            outer_clip: None,
         };
         let mut painter = Painter::new(theme, scale);
         paint_entry(&mut painter, &ctx, entry, (Some(&texts), 0));

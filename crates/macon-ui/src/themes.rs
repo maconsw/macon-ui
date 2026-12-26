@@ -1,4 +1,4 @@
-//! Light/Dark theme (experimental): tokens for color, corner radius, spacing, text and motion.
+//! Light/Dark theme (experimental): tokens for color, corner radius, elevation, spacing, text and motion.
 //!
 //! All sizes are in dp (the engine's logical unit); times are `Duration`. Colors use
 //! `macon_ui::engine::geometry::Color` (sRGB, opaque; only `scrim` has alpha). Text/background pairs meet WCAG 2.2 AA
@@ -23,12 +23,14 @@
 //! | `scrim` | `scrim` | dimmed background of overlays (modals), has alpha |
 //!
 //! DTCG names are the path `color.<token>` (for example `color.surface-variant`); Rust names stay `snake_case`.
-//! Sizes (`ControlTokens`) correspond to the `dimension.*` group, text to `typography.*`.
+//! Sizes (`ControlTokens`) correspond to the `dimension.*` group, text to `typography.*`, the shadows of `ElevationTokens`
+//! to `shadow.*`.
 
 use crate::engine::geometry::Color;
-use crate::engine::text::{FontFamily, TextStyle};
+use crate::engine::graphics::effect::BoxShadow;
+use crate::engine::text::{FontFamily, FontWeight, TextStyle};
 use crate::styles::{WCAG_AA_NON_TEXT, WCAG_AA_NORMAL_TEXT, contrast_ratio, hex};
-use crate::themes::roles::TextRole;
+use crate::themes::roles::{BorderRole, Elevation, SurfaceRole, TextRole};
 use std::time::Duration;
 
 pub(crate) mod roles;
@@ -329,17 +331,115 @@ pub struct RadiusTokens {
     pub medium: f32,
     /// Large (dialogs).
     pub large: f32,
+    /// Fully round (pill buttons, round pictures): [`RadiusTokens::FULL`]. Use it with
+    /// [`Element::radius`](crate::components::Element::radius), or assign it to another level, for example `small` for
+    /// every button and input.
+    pub full: f32,
 }
 
 impl RadiusTokens {
-    /// Experimental: Build from four radii (dp): none, small, medium, large.
+    /// Experimental: A radius larger than half of any element: the engine limits a radius to half of the shorter side, so
+    /// the short ends become half circles, and a square becomes a circle.
+    pub const FULL: f32 = 9999.0;
+
+    /// Experimental: Build from four radii (dp): none, small, medium, large. `full` is [`RadiusTokens::FULL`]; assign the
+    /// field to change it.
     pub const fn new(none: f32, small: f32, medium: f32, large: f32) -> Self {
         Self {
             none,
             small,
             medium,
             large,
+            full: Self::FULL,
         }
+    }
+}
+
+/// Experimental: What one level of elevation looks like (see [`ElevationTokens`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ElevationLevel {
+    /// Shadow around the element; a blur of 0 gives a sharp, offset shadow.
+    pub shadow: Option<BoxShadow>,
+    /// Shadow inside the element, inside its border.
+    pub inner_shadow: Option<BoxShadow>,
+    /// Background; `None` keeps the element's own.
+    pub surface: SurfaceRole,
+    /// Border; `None` keeps the element's own.
+    pub border: BorderRole,
+}
+
+impl ElevationLevel {
+    /// Experimental: The level of [`Elevation::None`]: no shadow, own background and border.
+    pub const NONE: Self = Self::new(None, None, SurfaceRole::None, BorderRole::None);
+
+    /// Experimental: Build from outer shadow, inner shadow, background and border.
+    pub const fn new(
+        shadow: Option<BoxShadow>,
+        inner_shadow: Option<BoxShadow>,
+        surface: SurfaceRole,
+        border: BorderRole,
+    ) -> Self {
+        Self {
+            shadow,
+            inner_shadow,
+            surface,
+            border,
+        }
+    }
+}
+
+/// Experimental: Elevation scale, used with [`Element::elevation`](crate::components::Element::elevation). In the
+/// built-in dark theme a shadow is hard to see, so its levels also have a border, and the upper two a lighter background.
+///
+/// A shadow is never the only sign of a control's boundary: keep a border or a contrasting background (WCAG 1.4.11).
+///
+/// ```
+/// use macon_ui::components::{BorderRole, SurfaceRole};
+/// use macon_ui::engine::geometry::Color;
+/// use macon_ui::engine::graphics::effect::BoxShadow;
+/// use macon_ui::themes::{ElevationLevel, Theme};
+///
+/// // A sharp shadow, down and to the right, with a strong border.
+/// let mut theme = Theme::light();
+/// let hard = BoxShadow::css(4.0, 4.0, 0.0, 0.0, Color::BLACK);
+/// theme.elevation.low =
+///     ElevationLevel::new(Some(hard), None, SurfaceRole::Surface, BorderRole::Outline);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ElevationTokens {
+    /// Slightly raised (a card).
+    pub low: ElevationLevel,
+    /// Raised (a card under the pointer, a floating toolbar).
+    pub medium: ElevationLevel,
+    /// Floating over the page (a menu, a dialog).
+    pub high: ElevationLevel,
+}
+
+impl ElevationTokens {
+    /// Experimental: Build from three levels: low, medium, high.
+    pub const fn new(low: ElevationLevel, medium: ElevationLevel, high: ElevationLevel) -> Self {
+        Self { low, medium, high }
+    }
+
+    /// Experimental: The level of `elevation`; [`ElevationLevel::NONE`] for [`Elevation::None`].
+    pub const fn level(&self, elevation: Elevation) -> ElevationLevel {
+        match elevation {
+            Elevation::None => ElevationLevel::NONE,
+            Elevation::Low => self.low,
+            Elevation::Medium => self.medium,
+            Elevation::High => self.high,
+        }
+    }
+
+    /// Thang của theme có sẵn: mỗi bậc là (dời xuống, độ nhoè, alpha của bóng đen, nền).
+    fn built_in(levels: [(f32, f32, f32, SurfaceRole); 3], border: BorderRole) -> Self {
+        let [low, medium, high] = levels.map(|(y, blur, alpha, surface)| {
+            let shadow = BoxShadow::css(0.0, y, blur, 0.0, Color::new(0.0, 0.0, 0.0, alpha));
+            ElevationLevel::new(Some(shadow), None, surface, border)
+        });
+        Self::new(low, medium, high)
     }
 }
 
@@ -379,11 +479,11 @@ impl SpacingTokens {
     }
 }
 
-/// Experimental: Text: font family, size scale (dp) and the height of one "line" when scrolling.
+/// Experimental: Text: font family, size scale (dp), weights and the height of one "line" when scrolling.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Typography {
-    /// Default font family. There is no weight token yet: set it on the element with `Element::font_weight`.
+    /// Default font family.
     pub family: FontFamily,
     /// Caption.
     pub caption: f32,
@@ -399,40 +499,56 @@ pub struct Typography {
     pub mono: FontFamily,
     /// Monospace text size (dp).
     pub mono_size: f32,
+    /// Weight of captions. All five weights are `NORMAL` in the built-in themes;
+    /// [`Element::font_weight`](crate::components::Element::font_weight) wins over them. A family without a face of that
+    /// weight is drawn with its nearest face.
+    pub caption_weight: FontWeight,
+    /// Weight of body text, buttons and fields.
+    pub body_weight: FontWeight,
+    /// Weight of section titles.
+    pub title_weight: FontWeight,
+    /// Weight of large headings.
+    pub headline_weight: FontWeight,
+    /// Weight of monospace text.
+    pub mono_weight: FontWeight,
 }
 
 impl Typography {
-    fn style(&self, size: f32) -> TextStyle {
-        TextStyle::new(size).with_family(self.family)
+    fn style(&self, size: f32, weight: FontWeight) -> TextStyle {
+        TextStyle::new(size)
+            .with_family(self.family)
+            .with_weight(weight)
     }
 
     /// Experimental: Caption text style.
     pub fn caption_style(&self) -> TextStyle {
-        self.style(self.caption)
+        self.style(self.caption, self.caption_weight)
     }
 
     /// Experimental: Body text style.
     pub fn body_style(&self) -> TextStyle {
-        self.style(self.body)
+        self.style(self.body, self.body_weight)
     }
 
     /// Experimental: Section title text style.
     pub fn title_style(&self) -> TextStyle {
-        self.style(self.title)
+        self.style(self.title, self.title_weight)
     }
 
     /// Experimental: Large heading text style.
     pub fn headline_style(&self) -> TextStyle {
-        self.style(self.headline)
+        self.style(self.headline, self.headline_weight)
     }
 
     /// Experimental: Monospace text style (`mono` at size `mono_size`).
     pub fn mono_style(&self) -> TextStyle {
-        TextStyle::new(self.mono_size).with_family(self.mono)
+        TextStyle::new(self.mono_size)
+            .with_family(self.mono)
+            .with_weight(self.mono_weight)
     }
 
-    /// Experimental: Text style by role (`TextRole`): `Caption`, `Body`, `Title`, `Headline` use the theme's size
-    /// scale with the family `family`; `Mono` uses [`Typography::mono_style`].
+    /// Experimental: Text style by role (`TextRole`): `Caption`, `Body`, `Title`, `Headline` use the theme's sizes
+    /// and weights with the family `family`; `Mono` uses [`Typography::mono_style`].
     pub fn style_for(&self, role: TextRole) -> TextStyle {
         match role {
             TextRole::Caption => self.caption_style(),
@@ -534,6 +650,19 @@ impl ControlTokens {
     }
 }
 
+/// Experimental: How much room controls and spacing take (see [`Theme::with_density`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum Density {
+    /// Large controls and wide spacing: touch, forms with few fields.
+    Comfortable,
+    /// The sizes of the built-in themes.
+    #[default]
+    Standard,
+    /// Small controls and tight spacing: large tables, tools.
+    Compact,
+}
+
 /// Experimental: Motion durations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -567,7 +696,7 @@ impl MotionTokens {
 
 /// Experimental: The UI token set. The token structs are `#[non_exhaustive]`: outside the crate start from
 /// `Theme::light()`/`dark()` and then assign individual fields, do not build with a struct literal. Dp sizes and
-/// motion are the same in both modes; only colors differ.
+/// motion are the same in both modes; only colors and elevation differ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Theme {
@@ -577,6 +706,8 @@ pub struct Theme {
     pub colors: ColorTokens,
     /// Corner radii.
     pub radius: RadiusTokens,
+    /// Elevation: shadows, background and border of raised elements.
+    pub elevation: ElevationTokens,
     /// Spacing.
     pub spacing: SpacingTokens,
     /// Text.
@@ -617,6 +748,14 @@ impl Theme {
                 selection: hex(0xBBD6FB),
                 scrim: Color::new(0.0, 0.0, 0.0, 0.32),
             },
+            ElevationTokens::built_in(
+                [
+                    (1.0, 3.0, 0.2, SurfaceRole::Surface),
+                    (4.0, 12.0, 0.18, SurfaceRole::Surface),
+                    (12.0, 32.0, 0.24, SurfaceRole::Surface),
+                ],
+                BorderRole::None,
+            ),
         )
     }
 
@@ -651,18 +790,74 @@ impl Theme {
                 selection: hex(0x264F78),
                 scrim: Color::new(0.0, 0.0, 0.0, 0.48),
             },
+            ElevationTokens::built_in(
+                [
+                    (1.0, 3.0, 0.4, SurfaceRole::Surface),
+                    (4.0, 12.0, 0.5, SurfaceRole::SurfaceVariant),
+                    (12.0, 32.0, 0.6, SurfaceRole::SurfaceVariant),
+                ],
+                BorderRole::Decorative,
+            ),
         )
     }
 
-    fn with_colors(mode: ThemeMode, colors: ColorTokens) -> Self {
+    /// Experimental: The same theme with the spacing and the control heights of `density`: all of `spacing`, and
+    /// `control_height`, `compact_height`, `tab_bar_height`, `status_bar_height`, `list_row_height` and `tab_close_size`
+    /// of `controls`. No height goes below the theme's own `min_target`. Everything else is kept, text sizes included.
+    ///
+    /// The values replace those of the theme, also ones the application set: choose the density first, then assign single
+    /// fields.
+    ///
+    /// ```
+    /// use macon_ui::themes::{Density, Theme};
+    /// let theme = Theme::light().with_density(Density::Compact);
+    /// assert!(theme.controls.list_row_height < Theme::light().controls.list_row_height);
+    /// assert!(theme.controls.list_row_height >= theme.controls.min_target);
+    /// ```
+    #[must_use]
+    pub fn with_density(mut self, density: Density) -> Self {
+        // Khoảng cách, rồi chiều cao: điều khiển, gọn, thanh tab, thanh trạng thái, hàng danh sách, nút đóng tab.
+        let (spacing, heights) = match density {
+            Density::Comfortable => (
+                SpacingTokens::new(4.0, 12.0, 16.0, 24.0, 32.0),
+                [40.0, 36.0, 44.0, 28.0, 36.0, 32.0],
+            ),
+            Density::Standard => (
+                SpacingTokens::new(4.0, 8.0, 12.0, 16.0, 24.0),
+                [32.0, 28.0, 36.0, 24.0, 28.0, 28.0],
+            ),
+            Density::Compact => (
+                SpacingTokens::new(2.0, 4.0, 8.0, 12.0, 16.0),
+                [28.0, 24.0, 32.0, 24.0, 24.0, 24.0],
+            ),
+        };
+        let floor = self.controls.min_target;
+        let [control, compact, tab_bar, status_bar, row, close] =
+            heights.map(|height: f32| height.max(floor));
+        self.spacing = spacing;
+        self.controls = ControlTokens {
+            control_height: control,
+            compact_height: compact,
+            tab_bar_height: tab_bar,
+            status_bar_height: status_bar,
+            list_row_height: row,
+            tab_close_size: close,
+            ..self.controls
+        };
+        self
+    }
+
+    fn with_colors(mode: ThemeMode, colors: ColorTokens, elevation: ElevationTokens) -> Self {
         Self {
             mode,
             colors,
+            elevation,
             radius: RadiusTokens {
                 none: 0.0,
                 small: 4.0,
                 medium: 8.0,
                 large: 16.0,
+                full: RadiusTokens::FULL,
             },
             spacing: SpacingTokens {
                 xs: 4.0,
@@ -680,6 +875,11 @@ impl Theme {
                 scroll_line_height: 20.0,
                 mono: FontFamily::Monospace,
                 mono_size: 14.0,
+                caption_weight: FontWeight::NORMAL,
+                body_weight: FontWeight::NORMAL,
+                title_weight: FontWeight::NORMAL,
+                headline_weight: FontWeight::NORMAL,
+                mono_weight: FontWeight::NORMAL,
             },
             motion: MotionTokens {
                 fast: Duration::from_millis(100),

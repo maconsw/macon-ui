@@ -14,10 +14,11 @@
 //!
 //! The border follows `StyleProps::border`; when `None`, a `Secondary` button has an `Outline` border and the other
 //! tones have none (a secondary button needs an `outline` border ≥ 3:1 to make its boundary recognizable, WCAG
-//! 1.4.11). Disabled (`disabled`): every color is multiplied by the alpha `state_layers.disabled` (WCAG 1.4.3
+//! 1.4.11). [`Element::elevation`](crate::components::Element::elevation) adds shadows under the button, and its border
+//! when there is none (the `Outline` border of a `Secondary` button stays); the background stays that of the tone. Disabled (`disabled`): every color is multiplied by the alpha `state_layers.disabled` (WCAG 1.4.3
 //! exempts disabled controls from contrast) and there is no state layer.
 
-use crate::components::{BorderRole, SurfaceRole, Tone};
+use crate::components::{BorderRole, Elevation, SurfaceRole, Tone};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, non_negative, scale_alpha};
@@ -51,17 +52,19 @@ pub(crate) fn paint(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {
     let rect = ctx.node.rect;
     let radius = corner_radius(ctx.style, theme.radius.small);
 
-    let border = painter.border_of(match (ctx.style.border, ctx.style.tone) {
-        (BorderRole::None, Tone::Secondary) => BorderRole::Outline,
-        (role, _) => role,
-    });
-    if fill.is_some() || border.is_some() {
+    let default_border = match ctx.style.tone {
+        Tone::Secondary => BorderRole::Outline,
+        Tone::Primary | Tone::Danger | Tone::Ghost => BorderRole::None,
+    };
+    let border = painter.border_of(painter.border_role(ctx.style, default_border));
+    let raised = ctx.style.elevation != Elevation::None;
+    if fill.is_some() || border.is_some() || raised {
         let fill = painter.fade(fill.unwrap_or(Color::new(0.0, 0.0, 0.0, 0.0)), disabled);
         let mut base = RectPrimitive::new(rect, fill).rounded(radius);
         if let Some((width, color)) = border {
             base = base.bordered(width, painter.fade(color, disabled));
         }
-        painter.rect(base);
+        painter.frame(ctx, base);
     }
 
     if !disabled {

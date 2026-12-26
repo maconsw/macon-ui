@@ -65,7 +65,7 @@
 //! | `Canvas.paint_key`; `Canvas.focusable` (effective value: default from `on_event` already applied) | `PAINT` |
 //! | `Canvas.painter`, `Canvas.on_event` (different closure), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | no bit (the painter reruns by K1–K8, not by closure; the other four fields are only used in dispatch) |
 //! | `StyleProps.text`, `font_weight`, `font_style`, `wrap` | `LAYOUT \| PAINT` |
-//! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
+//! | `StyleProps.color`, `border`, `radius`, `elevation`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | no bit (see the note below) |
 //! | `InteractionProps.focus_ring_hidden` | `PAINT` |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
@@ -1469,6 +1469,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         align: old_align,
         justify: old_justify,
         follow_end: old_follow,
+        clip_children: old_clip,
     } = old;
     let LayoutProps {
         width: new_width,
@@ -1480,6 +1481,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         align: new_align,
         justify: new_justify,
         follow_end: new_follow,
+        clip_children: new_clip,
     } = new;
     if old_width != new_width
         || old_height != new_height
@@ -1489,6 +1491,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         || old_gap != new_gap
         || old_align != new_align
         || old_justify != new_justify
+        || old_clip != new_clip
         || old_follow != new_follow
     {
         Invalidation::LAYOUT
@@ -1506,6 +1509,7 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         surface: old_surface,
         border: old_border,
         radius: old_radius,
+        elevation: old_elevation,
         tone: old_tone,
         wrap: old_wrap,
         disabled: old_disabled,
@@ -1518,6 +1522,7 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         surface: new_surface,
         border: new_border,
         radius: new_radius,
+        elevation: new_elevation,
         tone: new_tone,
         wrap: new_wrap,
         disabled: new_disabled,
@@ -1536,6 +1541,7 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         || old_surface != new_surface
         || old_border != new_border
         || old_radius != new_radius
+        || old_elevation != new_elevation
         || old_tone != new_tone
         || old_disabled != new_disabled
     {
@@ -1751,7 +1757,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
 mod tests {
     use super::*;
     use crate::components::kinds::virtual_list::VirtualRow;
-    use crate::components::{BorderRole, KeyCapture, SurfaceRole, TextRole, Tone};
+    use crate::components::{BorderRole, Elevation, KeyCapture, SurfaceRole, TextRole, Tone};
     use crate::engine::display_list::DisplayList;
     use crate::engine::geometry::{Point, Rect, Size};
     use crate::engine::input::CursorIcon;
@@ -2400,7 +2406,7 @@ mod tests {
         }
     }
 
-    fn style_fields(style: &StyleProps) -> [&'static str; 10] {
+    fn style_fields(style: &StyleProps) -> [&'static str; 11] {
         let StyleProps {
             text: _,
             font_weight: _,
@@ -2409,6 +2415,7 @@ mod tests {
             surface: _,
             border: _,
             radius: _,
+            elevation: _,
             tone: _,
             wrap: _,
             disabled: _,
@@ -2421,13 +2428,14 @@ mod tests {
             "style.surface",
             "style.border",
             "style.radius",
+            "style.elevation",
             "style.tone",
             "style.wrap",
             "style.disabled",
         ]
     }
 
-    fn layout_fields(layout: &LayoutProps) -> [&'static str; 9] {
+    fn layout_fields(layout: &LayoutProps) -> [&'static str; 10] {
         let LayoutProps {
             width: _,
             height: _,
@@ -2438,6 +2446,7 @@ mod tests {
             align: _,
             justify: _,
             follow_end: _,
+            clip_children: _,
         } = layout;
         [
             "layout.width",
@@ -2449,6 +2458,7 @@ mod tests {
             "layout.align",
             "layout.justify",
             "layout.follow_end",
+            "layout.clip_children",
         ]
     }
 
@@ -3155,6 +3165,12 @@ mod tests {
                 base().radius(5.0),
                 PAINT,
             ),
+            row(
+                "style.elevation",
+                base(),
+                base().elevation(Elevation::Low),
+                PAINT,
+            ),
             row("style.tone", base(), base().tone(Tone::Danger), PAINT),
             row("style.disabled", base(), base().disabled(true), PAINT),
             // Ô nhập văn bản: màu chữ, con trỏ, vùng chọn, viền theo nền hiệu lực và `color`, nên đổi `surface`/`color`
@@ -3231,6 +3247,12 @@ mod tests {
                 "layout.justify",
                 base(),
                 base().justify(Justify::End),
+                LAYOUT,
+            ),
+            row(
+                "layout.clip_children",
+                base(),
+                base().clip_children(true),
                 LAYOUT,
             ),
             row(

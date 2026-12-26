@@ -215,22 +215,19 @@ pub(crate) fn paint(
         ));
     }
     let content = content.filter(|c| has_area(c.rect))?;
-    let surface = match ctx.style.surface {
+    let surface = match painter.surface_of(ctx.style) {
         SurfaceRole::None => SurfaceRole::Surface,
         role => role,
     };
     let fill = painter.fade(painter.surface_color(surface)?, disabled);
     let border = painter
-        .border_of(match ctx.style.border {
-            BorderRole::None => BorderRole::Outline,
-            role => role,
-        })
+        .border_of(painter.border_role(ctx.style, BorderRole::Outline))
         .map(|(width, color)| (width, painter.fade(color, disabled)));
     let mut frame =
         RectPrimitive::new(content.rect, fill).rounded(corner_radius(ctx.style, radius));
     if let Some((width, color)) = border {
         frame = frame.bordered(width, color);
     }
-    painter.rect(frame);
+    painter.frame(ctx, frame);
     Some(surface)
 }

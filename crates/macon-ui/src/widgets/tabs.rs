@@ -1269,6 +1269,7 @@ mod tests {
                     hovered: false,
                     pressed: false,
                     backdrop: crate::components::SurfaceRole::Background,
+                    outer_clip: None,
                 };
                 painter.set_clip(node.clip);
                 let frame =

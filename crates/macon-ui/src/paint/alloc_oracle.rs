@@ -97,6 +97,7 @@ fn legacy_paint_into<Msg>(
                 hovered: state.is_some_and(|s| s.hovered),
                 pressed: state.is_some_and(|s| s.pressed),
                 backdrop,
+                outer_clip: None,
             };
             painter.set_owner(i, PaintPart::Body);
             painter.set_clip(node.clip);

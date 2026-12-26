@@ -361,7 +361,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 1000,
+          "line": 1075,
           "name": "EventScope",
           "path": "src/app.rs",
           "vis": "pub"
@@ -369,7 +369,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 1096,
+          "line": 1171,
           "name": "UiApp",
           "path": "src/app.rs",
           "vis": "pub"
@@ -377,7 +377,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 471,
+          "line": 546,
           "name": "UiFrameStats",
           "path": "src/app.rs",
           "vis": "pub"
@@ -385,7 +385,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 395,
+          "line": 470,
           "name": "UiError",
           "path": "src/app.rs",
           "vis": "pub"
@@ -393,7 +393,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3099,
+          "line": 3174,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -522,115 +522,133 @@
             },
             {
               "class": "production",
-              "line": 162,
-              "name": "create_texture",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 168,
-              "name": "update_texture",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 184,
-              "name": "destroy_texture",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 189,
-              "name": "max_texture_dimension",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 194,
-              "name": "scale_factor",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 199,
-              "name": "viewport",
+              "line": 198,
+              "name": "load_font",
               "vis": "pub"
             },
             {
               "class": "production",
               "line": 207,
+              "name": "system_font",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 214,
+              "name": "set_generic",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 237,
+              "name": "create_texture",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 243,
+              "name": "update_texture",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 259,
+              "name": "destroy_texture",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 264,
+              "name": "max_texture_dimension",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 269,
+              "name": "scale_factor",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 274,
+              "name": "viewport",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 282,
               "name": "focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 218,
+              "line": 293,
               "name": "event_target",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 250,
+              "line": 325,
               "name": "focus",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 272,
+              "line": 347,
               "name": "focus_next",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 277,
+              "line": 352,
               "name": "focus_prev",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 306,
+              "line": 381,
               "name": "scroll_into_view",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 319,
+              "line": 394,
               "name": "scroll_to_end",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 329,
+              "line": 404,
               "name": "blur",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 338,
+              "line": 413,
               "name": "set_ime_cursor_area",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 347,
+              "line": 422,
               "name": "set_clipboard_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 354,
+              "line": 429,
               "name": "selected_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 361,
+              "line": 436,
               "name": "select_all_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 381,
+              "line": 456,
               "name": "request_clipboard_text",
               "vis": "pub"
             }
@@ -642,101 +660,101 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 1210,
+          "line": 1285,
           "methods": [
             {
               "class": "production",
-              "line": 1216,
+              "line": 1291,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1266,
+              "line": 1341,
               "name": "with_draw",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1276,
+              "line": 1351,
               "name": "with_focus_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1282,
+              "line": 1357,
               "name": "app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1288,
+              "line": 1363,
               "name": "app_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1327,
+              "line": 1402,
               "name": "into_app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1332,
+              "line": 1407,
               "name": "runtime",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1337,
+              "line": 1412,
               "name": "layout",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1343,
+              "line": 1418,
               "name": "click_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1351,
+              "line": 1426,
               "name": "interactive_ids",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1368,
+              "line": 1443,
               "name": "view_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1374,
+              "line": 1449,
               "name": "frame_stats",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1442,
+              "line": 1517,
               "name": "last_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1450,
+              "line": 1525,
               "name": "settle_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1457,
+              "line": 1532,
               "name": "handle",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 2084,
+              "line": 2159,
               "name": "post",
               "vis": "pub"
             }
@@ -748,11 +766,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 414,
+          "line": 489,
           "methods": [
             {
               "class": "production",
-              "line": 415,
+              "line": 490,
               "name": "fmt",
               "vis": ""
             }
@@ -764,11 +782,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 430,
+          "line": 505,
           "methods": [
             {
               "class": "production",
-              "line": 431,
+              "line": 506,
               "name": "source",
               "vis": ""
             }
@@ -780,11 +798,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 442,
+          "line": 517,
           "methods": [
             {
               "class": "production",
-              "line": 443,
+              "line": 518,
               "name": "from",
               "vis": ""
             }
@@ -796,11 +814,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 448,
+          "line": 523,
           "methods": [
             {
               "class": "production",
-              "line": 449,
+              "line": 524,
               "name": "from",
               "vis": ""
             }
@@ -812,11 +830,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 454,
+          "line": 529,
           "methods": [
             {
               "class": "production",
-              "line": 455,
+              "line": 530,
               "name": "from",
               "vis": ""
             }
@@ -828,11 +846,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 460,
+          "line": 535,
           "methods": [
             {
               "class": "production",
-              "line": 461,
+              "line": 536,
               "name": "from",
               "vis": ""
             }
@@ -844,11 +862,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 627,
+          "line": 702,
           "methods": [
             {
               "class": "production",
-              "line": 628,
+              "line": 703,
               "name": "measure",
               "vis": ""
             }
@@ -860,11 +878,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 661,
+          "line": 736,
           "methods": [
             {
               "class": "production",
-              "line": 662,
+              "line": 737,
               "name": "measure",
               "vis": ""
             }
@@ -876,11 +894,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 667,
+          "line": 742,
           "methods": [
             {
               "class": "production",
-              "line": 668,
+              "line": 743,
               "name": "caret_stops",
               "vis": ""
             }
@@ -892,17 +910,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 673,
+          "line": 748,
           "methods": [
             {
               "class": "production",
-              "line": 674,
+              "line": 749,
               "name": "caret_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 680,
+              "line": 755,
               "name": "text_width",
               "vis": ""
             }
@@ -914,11 +932,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1196,
+          "line": 1271,
           "methods": [
             {
               "class": "production",
-              "line": 1197,
+              "line": 1272,
               "name": "fmt",
               "vis": ""
             }
@@ -930,11 +948,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2982,
+          "line": 3057,
           "methods": [
             {
               "class": "production",
-              "line": 2986,
+              "line": 3061,
               "name": "event",
               "vis": ""
             }
@@ -953,6 +971,11 @@
             "file": "tests/app.rs",
             "match": "name",
             "tests": 32
+          },
+          {
+            "file": "tests/app_fonts.rs",
+            "match": "name",
+            "tests": 5
           },
           {
             "file": "tests/app_headless.rs",
@@ -1072,7 +1095,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/ime_focus.rs",
@@ -1118,6 +1141,11 @@
             "file": "tests/rich_text.rs",
             "match": "import",
             "tests": 41
+          },
+          {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
           },
           {
             "file": "tests/scroll.rs",
@@ -1455,7 +1483,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 437,
+          "line": 407,
           "name": "Element",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1463,7 +1491,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 421,
+          "line": 391,
           "name": "InteractionProps",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1471,7 +1499,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 298,
+          "line": 268,
           "name": "KeyCapture",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1479,7 +1507,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 92,
+          "line": 60,
           "name": "StyleProps",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1487,15 +1515,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 62,
-          "name": "BorderRole",
-          "path": "src/components.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "enum",
-          "line": 140,
+          "line": 110,
           "name": "ElementKind",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1504,15 +1524,31 @@
           "class": "production",
           "kind": "enum",
           "line": 43,
-          "name": "SurfaceRole",
+          "name": "Tone",
           "path": "src/components.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "enum",
-          "line": 75,
-          "name": "Tone",
+          "kind": "use",
+          "line": 36,
+          "name": "BorderRole",
+          "path": "src/components.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 36,
+          "name": "Elevation",
+          "path": "src/components.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 36,
+          "name": "SurfaceRole",
           "path": "src/components.rs",
           "vis": "pub"
         },
@@ -1688,11 +1724,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 250,
+          "line": 220,
           "methods": [
             {
               "class": "production",
-              "line": 252,
+              "line": 222,
               "name": "tag",
               "vis": "pub"
             }
@@ -1704,47 +1740,47 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 313,
+          "line": 283,
           "methods": [
             {
               "class": "production",
-              "line": 336,
+              "line": 306,
               "name": "with_tab",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 343,
+              "line": 313,
               "name": "with_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 350,
+              "line": 320,
               "name": "with_arrows",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 357,
+              "line": 327,
               "name": "with_enter",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 364,
+              "line": 334,
               "name": "with_page_keys",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 371,
+              "line": 341,
               "name": "with_home_end",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 378,
+              "line": 348,
               "name": "holds",
               "vis": "pub"
             }
@@ -1756,275 +1792,287 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 455,
+          "line": 425,
           "methods": [
             {
               "class": "production",
-              "line": 457,
+              "line": 427,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 481,
+              "line": 451,
               "name": "label",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 486,
+              "line": 456,
               "name": "button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 496,
+              "line": 466,
               "name": "panel",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 503,
+              "line": 473,
               "name": "row",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 508,
+              "line": 478,
               "name": "column",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 513,
+              "line": 483,
               "name": "stack",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 530,
+              "line": 500,
               "name": "scroll_view",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 556,
+              "line": 526,
               "name": "scroll_row",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 562,
+              "line": 532,
               "name": "with_key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 569,
+              "line": 539,
               "name": "with_child",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 575,
+              "line": 545,
               "name": "key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 580,
+              "line": 550,
               "name": "kind",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 585,
+              "line": 555,
               "name": "tag",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 590,
+              "line": 560,
               "name": "children",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 601,
+              "line": 571,
               "name": "width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 608,
+              "line": 578,
               "name": "height",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 618,
+              "line": 588,
               "name": "fill",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 627,
+              "line": 597,
               "name": "padding",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 635,
+              "line": 605,
               "name": "gap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 642,
+              "line": 612,
               "name": "align",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 649,
+              "line": 619,
               "name": "justify",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 656,
+              "line": 626,
               "name": "min_size",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 663,
+              "line": 633,
               "name": "max_size",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 702,
+              "line": 672,
               "name": "follow_end",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 715,
+              "line": 697,
+              "name": "clip_children",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 710,
               "name": "on_end_change",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 733,
+              "line": 728,
               "name": "layout_props",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 763,
+              "line": 758,
               "name": "focusable",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 778,
+              "line": 773,
               "name": "focus_ring",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 785,
+              "line": 780,
               "name": "key_capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 793,
+              "line": 788,
               "name": "cursor_icon",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 824,
+              "line": 819,
               "name": "on_context_menu",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 854,
+              "line": 849,
               "name": "tooltip",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 866,
+              "line": 861,
               "name": "interaction_props",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 926,
+              "line": 921,
               "name": "text_role",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 941,
+              "line": 936,
               "name": "font_weight",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 950,
+              "line": 945,
               "name": "font_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 957,
+              "line": 952,
               "name": "color",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 964,
+              "line": 959,
               "name": "surface",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 971,
+              "line": 966,
               "name": "border",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 978,
+              "line": 973,
               "name": "radius",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 985,
+              "line": 997,
+              "name": "elevation",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 1004,
               "name": "tone",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 992,
+              "line": 1011,
               "name": "wrap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1005,
+              "line": 1024,
               "name": "disabled",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1038,
+              "line": 1057,
               "name": "style_props",
               "vis": "pub"
             }
@@ -3189,6 +3237,11 @@
             "tests": 32
           },
           {
+            "file": "tests/app_fonts.rs",
+            "match": "import",
+            "tests": 5
+          },
+          {
             "file": "tests/app_headless.rs",
             "match": "import",
             "tests": 2
@@ -3304,6 +3357,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/engine_contract.rs",
             "match": "import",
             "tests": 50
@@ -3346,7 +3404,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/ime_focus.rs",
@@ -3439,6 +3497,11 @@
             "tests": 41
           },
           {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
+          },
+          {
             "file": "tests/scroll.rs",
             "match": "import",
             "tests": 82
@@ -3482,6 +3545,11 @@
             "file": "tests/split_table.rs",
             "match": "import",
             "tests": 1
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 6
           },
           {
             "file": "tests/switch.rs",
@@ -4794,131 +4862,149 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 190,
+          "line": 213,
           "methods": [
             {
               "class": "production",
-              "line": 191,
+              "line": 214,
               "name": "measure_text",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 194,
+              "line": 217,
               "name": "request_redraw",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 197,
+              "line": 220,
               "name": "request_redraw_after",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 200,
+              "line": 223,
               "name": "set_timer_after",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 203,
+              "line": 226,
               "name": "cancel_timer",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 206,
+              "line": 229,
               "name": "set_redraw_mode",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 209,
+              "line": 232,
               "name": "draw",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 212,
+              "line": 235,
               "name": "set_cursor",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 215,
+              "line": 238,
               "name": "set_ime_cursor_area",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 218,
+              "line": 241,
               "name": "proxy",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 221,
+              "line": 244,
               "name": "exit",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 224,
+              "line": 247,
               "name": "text_generation",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 227,
+              "line": 250,
               "name": "set_clipboard_text",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 230,
+              "line": 253,
               "name": "request_clipboard_text",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 233,
+              "line": 256,
               "name": "set_ime_allowed",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 236,
+              "line": 259,
               "name": "window_command",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 239,
+              "line": 262,
               "name": "system_theme",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 242,
+              "line": 265,
+              "name": "load_font",
+              "vis": ""
+            },
+            {
+              "class": "production",
+              "line": 268,
+              "name": "system_font",
+              "vis": ""
+            },
+            {
+              "class": "production",
+              "line": 271,
+              "name": "set_generic",
+              "vis": ""
+            },
+            {
+              "class": "production",
+              "line": 274,
               "name": "create_texture",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 245,
+              "line": 277,
               "name": "update_texture",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 253,
+              "line": 285,
               "name": "destroy_texture",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 256,
+              "line": 288,
               "name": "max_texture_dimension",
               "vis": ""
             }
@@ -4930,11 +5016,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 261,
+          "line": 293,
           "methods": [
             {
               "class": "production",
-              "line": 262,
+              "line": 294,
               "name": "measure",
               "vis": ""
             }
@@ -4946,11 +5032,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 269,
+          "line": 301,
           "methods": [
             {
               "class": "production",
-              "line": 270,
+              "line": 302,
               "name": "measure",
               "vis": ""
             }
@@ -4962,11 +5048,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 275,
+          "line": 307,
           "methods": [
             {
               "class": "production",
-              "line": 276,
+              "line": 308,
               "name": "measure",
               "vis": ""
             }
@@ -5473,6 +5559,11 @@
             "file": "tests/rich_text.rs",
             "match": "import",
             "tests": 41
+          },
+          {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
           },
           {
             "file": "tests/scroll.rs",
@@ -6017,7 +6108,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 229,
+          "line": 233,
           "name": "ColumnSpan",
           "path": "src/layout_types.rs",
           "vis": "pub(crate)"
@@ -6073,7 +6164,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 211,
+          "line": 215,
           "name": "intersect",
           "path": "src/layout_types.rs",
           "vis": "pub(crate)"
@@ -6081,7 +6172,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 195,
+          "line": 199,
           "name": "sane",
           "path": "src/layout_types.rs",
           "vis": "pub(crate)"
@@ -6089,7 +6180,7 @@
         {
           "class": "production",
           "kind": "const",
-          "line": 191,
+          "line": 195,
           "name": "MAX_DIMENSION",
           "path": "src/layout_types.rs",
           "vis": "pub"
@@ -6178,11 +6269,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 171,
+          "line": 174,
           "methods": [
             {
               "class": "production",
-              "line": 172,
+              "line": 175,
               "name": "default",
               "vis": ""
             }
@@ -6225,7 +6316,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 404,
+          "line": 405,
           "name": "LayoutInput",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -6241,7 +6332,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 346,
+          "line": 347,
           "name": "LayoutTree",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -6257,7 +6348,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 427,
+          "line": 428,
           "name": "LayoutError",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -6265,7 +6356,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1207,
+          "line": 1204,
           "name": "layout",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -6273,7 +6364,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 464,
+          "line": 465,
           "name": "snap_to_pixel",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -6402,11 +6493,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 301,
+          "line": 302,
           "methods": [
             {
               "class": "production",
-              "line": 305,
+              "line": 306,
               "name": "new",
               "vis": "pub"
             }
@@ -6418,35 +6509,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 353,
+          "line": 354,
           "methods": [
             {
               "class": "production",
-              "line": 357,
+              "line": 358,
               "name": "from_nodes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 376,
+              "line": 377,
               "name": "nodes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 381,
+              "line": 382,
               "name": "get",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 391,
+              "line": 392,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 396,
+              "line": 397,
               "name": "is_empty",
               "vis": "pub"
             }
@@ -6458,11 +6549,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 413,
+          "line": 414,
           "methods": [
             {
               "class": "production",
-              "line": 415,
+              "line": 416,
               "name": "new",
               "vis": "pub"
             }
@@ -6506,11 +6597,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 434,
+          "line": 435,
           "methods": [
             {
               "class": "production",
-              "line": 435,
+              "line": 436,
               "name": "fmt",
               "vis": ""
             }
@@ -6522,11 +6613,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 447,
+          "line": 448,
           "methods": [
             {
               "class": "production",
-              "line": 448,
+              "line": 449,
               "name": "source",
               "vis": ""
             }
@@ -6538,11 +6629,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 456,
+          "line": 457,
           "methods": [
             {
               "class": "production",
-              "line": 457,
+              "line": 458,
               "name": "from",
               "vis": ""
             }
@@ -6722,6 +6813,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/engine_contract.rs",
             "match": "import",
             "tests": 50
@@ -6769,7 +6865,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/ime_focus.rs",
@@ -6852,6 +6948,11 @@
             "tests": 41
           },
           {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
+          },
+          {
             "file": "tests/scroll.rs",
             "match": "import",
             "tests": 82
@@ -6895,6 +6996,11 @@
             "file": "tests/split_table.rs",
             "match": "import",
             "tests": 1
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 6
           },
           {
             "file": "tests/switch.rs",
@@ -7004,7 +7110,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 75,
+          "line": 84,
           "name": "PaintInput",
           "path": "src/paint.rs",
           "vis": "pub"
@@ -7012,7 +7118,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 215,
+          "line": 224,
           "name": "paint",
           "path": "src/paint.rs",
           "vis": "pub"
@@ -7020,7 +7126,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 70,
+          "line": 79,
           "name": "PaintError",
           "path": "src/paint.rs",
           "vis": "pub"
@@ -7056,35 +7162,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 108,
+          "line": 117,
           "methods": [
             {
               "class": "production",
-              "line": 110,
+              "line": 119,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 166,
+              "line": 175,
               "name": "with_focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 173,
+              "line": 182,
               "name": "with_window_focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 180,
+              "line": 189,
               "name": "with_focus_visible",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 188,
+              "line": 197,
               "name": "with_text_generation",
               "vis": "pub"
             }
@@ -7130,6 +7236,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/engine_contract.rs",
             "match": "import",
             "tests": 50
@@ -7142,7 +7253,12 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
+          },
+          {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
           },
           {
             "file": "tests/scroll.rs",
@@ -7158,6 +7274,11 @@
             "file": "tests/split.rs",
             "match": "import",
             "tests": 17
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 6
           },
           {
             "file": "tests/tabs.rs",
@@ -7192,7 +7313,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 266,
+          "line": 290,
           "name": "NodeCtx",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7200,7 +7321,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 279,
+          "line": 305,
           "name": "PaintEnv",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7208,7 +7329,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 289,
+          "line": 330,
           "name": "Painter",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7216,7 +7337,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 23,
+          "line": 24,
           "name": "PaintError",
           "path": "src/painter.rs",
           "vis": "pub"
@@ -7224,7 +7345,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 53,
+          "line": 54,
           "name": "PaintPart",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7232,7 +7353,7 @@
         {
           "class": "test-only",
           "kind": "type",
-          "line": 71,
+          "line": 72,
           "name": "Trace",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7240,7 +7361,7 @@
         {
           "class": "test-only",
           "kind": "type",
-          "line": 66,
+          "line": 67,
           "name": "TracedCommand",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7248,7 +7369,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 248,
+          "line": 249,
           "name": "corner_radius",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7256,7 +7377,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 209,
+          "line": 210,
           "name": "focus_ring_box",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7264,7 +7385,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 199,
+          "line": 200,
           "name": "focus_ring_width",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7272,7 +7393,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 222,
+          "line": 223,
           "name": "has_area",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7280,7 +7401,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 243,
+          "line": 244,
           "name": "non_negative",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7288,7 +7409,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 235,
+          "line": 236,
           "name": "overlaps",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7296,7 +7417,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 256,
+          "line": 257,
           "name": "scale_alpha",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7304,7 +7425,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 194,
+          "line": 195,
           "name": "visible",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7312,7 +7433,7 @@
         {
           "class": "test-only",
           "kind": "mod",
-          "line": 83,
+          "line": 84,
           "name": "counts",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -7332,126 +7453,162 @@
           "declared": true,
           "doc": "Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).",
           "path": "src/painter.rs",
-          "tests": 6
+          "tests": 8
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 311,
+          "line": 356,
           "methods": [
             {
               "class": "production",
-              "line": 312,
+              "line": 357,
               "name": "new",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 333,
+              "line": 380,
               "name": "traced",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 345,
+              "line": 392,
               "name": "set_owner",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 350,
+              "line": 397,
               "name": "set_owner",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 353,
+              "line": 400,
               "name": "set_clip",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 358,
+              "line": 405,
+              "name": "round",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 410,
+              "name": "set_round",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 416,
+              "name": "add_round",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 451,
               "name": "snap",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 363,
+              "line": 456,
               "name": "rect",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 368,
-              "name": "path",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
-              "line": 373,
-              "name": "text",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
-              "line": 378,
-              "name": "image",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
-              "line": 384,
-              "name": "clip_group",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
-              "line": 443,
-              "name": "surface_color",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
               "line": 461,
-              "name": "border_of",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
-              "line": 471,
-              "name": "text_color",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
-              "line": 477,
-              "name": "backdrop_over",
+              "name": "frame",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
               "line": 483,
-              "name": "text_color_over",
+              "name": "path",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 488,
+              "name": "text",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
               "line": 493,
+              "name": "image",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 501,
+              "name": "clip_group",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 616,
+              "name": "surface_color",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 629,
+              "name": "surface_of",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 639,
+              "name": "border_role",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 655,
+              "name": "border_of",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 665,
+              "name": "text_color",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 671,
+              "name": "backdrop_over",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 677,
+              "name": "text_color_over",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 687,
               "name": "on_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 505,
+              "line": 699,
               "name": "fade",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 513,
+              "line": 707,
               "name": "finish",
               "vis": "pub(crate)"
             }
@@ -7463,11 +7620,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 33,
+          "line": 34,
           "methods": [
             {
               "class": "production",
-              "line": 34,
+              "line": 35,
               "name": "fmt",
               "vis": ""
             }
@@ -7479,7 +7636,7 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 47,
+          "line": 48,
           "methods": [],
           "path": "src/painter.rs",
           "trait": "std::error::Error",
@@ -7491,7 +7648,7 @@
       "root": "src/painter.rs",
       "tests": {
         "integration": [],
-        "unit": 6
+        "unit": 8
       },
       "used_by": [
         "dispatch",
@@ -7985,6 +8142,11 @@
             "tests": 32
           },
           {
+            "file": "tests/app_fonts.rs",
+            "match": "import",
+            "tests": 5
+          },
+          {
             "file": "tests/app_headless.rs",
             "match": "import",
             "tests": 2
@@ -8100,6 +8262,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/engine_contract.rs",
             "match": "import",
             "tests": 50
@@ -8142,7 +8309,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/ime_focus.rs",
@@ -8225,6 +8392,11 @@
             "tests": 41
           },
           {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
+          },
+          {
             "file": "tests/scroll.rs",
             "match": "import",
             "tests": 82
@@ -8263,6 +8435,11 @@
             "file": "tests/split_table.rs",
             "match": "import",
             "tests": 1
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 6
           },
           {
             "file": "tests/system_theme.rs",
@@ -8861,7 +9038,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 223,
+          "line": 247,
           "name": "assert_golden",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8869,7 +9046,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 210,
+          "line": 234,
           "name": "dump_display_list",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8877,7 +9054,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "FakeClipboardWrite",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8885,7 +9062,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "FakeHost",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8893,7 +9070,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "FiredTimer",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8901,7 +9078,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "Harness",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8909,7 +9086,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "HarnessBuilder",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8917,7 +9094,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 27,
+          "line": 28,
           "name": "ScriptedRun",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8925,7 +9102,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 28,
+          "line": 29,
           "name": "TargetIssue",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8933,7 +9110,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "TextSizeIssue",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8941,7 +9118,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 28,
+          "line": 29,
           "name": "audit_targets",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8949,7 +9126,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "audit_text_sizes",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8957,7 +9134,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 27,
+          "line": 28,
           "name": "click_events",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8965,7 +9142,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 27,
+          "line": 28,
           "name": "run_scripted",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8973,7 +9150,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 27,
+          "line": 28,
           "name": "run_scripted_app",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -9301,149 +9478,149 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 109,
+          "line": 115,
           "methods": [
             {
               "class": "production",
-              "line": 111,
+              "line": 117,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 116,
+              "line": 122,
               "name": "with_measure",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 147,
+              "line": 154,
               "name": "set_caret_metrics",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 158,
+              "line": 165,
               "name": "now",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 164,
+              "line": 171,
               "name": "advance",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 170,
+              "line": 177,
               "name": "next_deadline",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 177,
+              "line": 184,
               "name": "advance_to",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 193,
+              "line": 200,
               "name": "take_redraw_request",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 201,
+              "line": 208,
               "name": "pending_draw",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 208,
+              "line": 215,
               "name": "take_draw",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 218,
+              "line": 225,
               "name": "end_event",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 232,
+              "line": 239,
               "name": "ime_allowed_calls",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 237,
+              "line": 244,
               "name": "ime_area",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 242,
+              "line": 249,
               "name": "cursor",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 247,
+              "line": 254,
               "name": "exited",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 252,
+              "line": 259,
               "name": "set_system_theme",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 257,
+              "line": 264,
               "name": "redraw_mode",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 262,
+              "line": 269,
               "name": "pending_timers",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 272,
+              "line": 279,
               "name": "begin_event",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 293,
+              "line": 300,
               "name": "take_clipboard_answer",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 312,
+              "line": 319,
               "name": "clipboard",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 317,
+              "line": 324,
               "name": "put_clipboard",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 325,
+              "line": 332,
               "name": "set_clipboard_available",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 331,
+              "line": 338,
               "name": "set_clipboard_write",
               "vis": "pub"
             }
@@ -9471,11 +9648,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 342,
+          "line": 349,
           "methods": [
             {
               "class": "production",
-              "line": 343,
+              "line": 350,
               "name": "default",
               "vis": ""
             }
@@ -9487,11 +9664,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 348,
+          "line": 355,
           "methods": [
             {
               "class": "production",
-              "line": 349,
+              "line": 356,
               "name": "fmt",
               "vis": ""
             }
@@ -9503,11 +9680,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 367,
+          "line": 374,
           "methods": [
             {
               "class": "production",
-              "line": 368,
+              "line": 375,
               "name": "measure",
               "vis": ""
             }
@@ -9519,107 +9696,119 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 373,
+          "line": 380,
           "methods": [
             {
               "class": "production",
-              "line": 374,
+              "line": 381,
               "name": "measure_text",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 378,
+              "line": 385,
               "name": "request_redraw",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 382,
+              "line": 389,
               "name": "request_redraw_after",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 386,
+              "line": 393,
               "name": "set_timer_after",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 390,
+              "line": 397,
               "name": "cancel_timer",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 398,
+              "line": 405,
               "name": "set_redraw_mode",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 402,
+              "line": 409,
               "name": "draw",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 407,
+              "line": 414,
               "name": "set_cursor",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 411,
+              "line": 418,
               "name": "set_ime_allowed",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 415,
+              "line": 422,
               "name": "set_ime_cursor_area",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 433,
+              "line": 440,
               "name": "proxy",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 437,
+              "line": 444,
               "name": "exit",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 441,
+              "line": 448,
               "name": "system_theme",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 445,
+              "line": 452,
               "name": "text_generation",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 449,
+              "line": 456,
+              "name": "load_font",
+              "vis": ""
+            },
+            {
+              "class": "production",
+              "line": 463,
+              "name": "set_generic",
+              "vis": ""
+            },
+            {
+              "class": "production",
+              "line": 470,
               "name": "caret_metrics",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 456,
+              "line": 477,
               "name": "set_clipboard_text",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 475,
+              "line": 496,
               "name": "request_clipboard_text",
               "vis": ""
             }
@@ -9654,6 +9843,11 @@
             "file": "tests/app.rs",
             "match": "import",
             "tests": 32
+          },
+          {
+            "file": "tests/app_fonts.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/bench_list_frames.rs",
@@ -9761,6 +9955,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/examples_narrow.rs",
             "match": "import",
             "tests": 2
@@ -9808,7 +10007,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/ime_focus.rs",
@@ -9889,6 +10088,11 @@
             "file": "tests/rich_text.rs",
             "match": "import",
             "tests": 41
+          },
+          {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
           },
           {
             "file": "tests/scroll.rs",
@@ -10363,7 +10567,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 72,
+          "line": 74,
           "name": "ColorTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10371,7 +10575,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 156,
+          "line": 158,
           "name": "ContrastCheck",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10379,7 +10583,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 450,
+          "line": 566,
           "name": "ControlTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10387,7 +10591,23 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 540,
+          "line": 361,
+          "name": "ElevationLevel",
+          "path": "src/themes.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 411,
+          "name": "ElevationTokens",
+          "path": "src/themes.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 669,
           "name": "MotionTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10395,7 +10615,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 323,
+          "line": 325,
           "name": "RadiusTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10403,7 +10623,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 349,
+          "line": 449,
           "name": "SpacingTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10411,7 +10631,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 49,
+          "line": 51,
           "name": "StateLayers",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10419,7 +10639,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 573,
+          "line": 702,
           "name": "Theme",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10427,7 +10647,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 385,
+          "line": 485,
           "name": "Typography",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10435,7 +10655,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 115,
+          "line": 117,
           "name": "ColorRole",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10443,7 +10663,15 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 39,
+          "line": 656,
+          "name": "Density",
+          "path": "src/themes.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 41,
           "name": "ThemeMode",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10452,19 +10680,19 @@
       "depends_on": [
         "styles"
       ],
-      "doc": "Light/Dark theme (experimental): tokens for color, corner radius, spacing, text and motion.",
+      "doc": "Light/Dark theme (experimental): tokens for color, corner radius, elevation, spacing, text and motion.",
       "files": [
         {
           "class": "production",
           "declared": true,
-          "doc": "Light/Dark theme (experimental): tokens for color, corner radius, spacing, text and motion.",
+          "doc": "Light/Dark theme (experimental): tokens for color, corner radius, elevation, spacing, text and motion.",
           "path": "src/themes.rs",
           "tests": 22
         },
         {
           "class": "production",
           "declared": true,
-          "doc": "Vai trò chữ [`TextRole`]: khoá chọn kiểu chữ trong `Typography`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::TextRole` (`components` re-export).",
+          "doc": "Vai trò của chữ, nền, viền và bậc nổi: khoá chọn token trong `Theme`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::{TextRole, SurfaceRole, BorderRole, Elevation}` (`components` re-export).",
           "path": "src/themes/roles.rs",
           "tests": 0
         }
@@ -10473,11 +10701,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 58,
+          "line": 60,
           "methods": [
             {
               "class": "production",
-              "line": 60,
+              "line": 62,
               "name": "new",
               "vis": "pub"
             }
@@ -10489,23 +10717,23 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 168,
+          "line": 170,
           "methods": [
             {
               "class": "production",
-              "line": 170,
+              "line": 172,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 175,
+              "line": 177,
               "name": "ratio",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 180,
+              "line": 182,
               "name": "passes",
               "vis": "pub"
             }
@@ -10517,35 +10745,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 185,
+          "line": 187,
           "methods": [
             {
               "class": "production",
-              "line": 187,
+              "line": 189,
               "name": "text_pairs",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 208,
+              "line": 210,
               "name": "all",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 227,
+              "line": 229,
               "name": "named",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 241,
+              "line": 243,
               "name": "role",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 274,
+              "line": 276,
               "name": "contrast_checks",
               "vis": "pub"
             }
@@ -10557,11 +10785,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 334,
+          "line": 340,
           "methods": [
             {
               "class": "production",
-              "line": 336,
+              "line": 347,
               "name": "new",
               "vis": "pub"
             }
@@ -10573,11 +10801,49 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 362,
+          "line": 372,
           "methods": [
             {
               "class": "production",
               "line": 377,
+              "name": "new",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/themes.rs",
+          "trait": null,
+          "type": "ElevationLevel"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 420,
+          "methods": [
+            {
+              "class": "production",
+              "line": 422,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 427,
+              "name": "level",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/themes.rs",
+          "trait": null,
+          "type": "ElevationTokens"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 462,
+          "methods": [
+            {
+              "class": "production",
+              "line": 477,
               "name": "new",
               "vis": "pub"
             }
@@ -10589,41 +10855,41 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 404,
+          "line": 516,
           "methods": [
             {
               "class": "production",
-              "line": 410,
+              "line": 524,
               "name": "caption_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 415,
+              "line": 529,
               "name": "body_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 420,
+              "line": 534,
               "name": "title_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 425,
+              "line": 539,
               "name": "headline_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 430,
+              "line": 544,
               "name": "mono_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 436,
+              "line": 552,
               "name": "style_for",
               "vis": "pub"
             }
@@ -10635,17 +10901,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 486,
+          "line": 602,
           "methods": [
             {
               "class": "production",
-              "line": 492,
+              "line": 608,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 525,
+              "line": 641,
               "name": "target_sizes",
               "vis": "pub"
             }
@@ -10657,11 +10923,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 551,
+          "line": 680,
           "methods": [
             {
               "class": "production",
-              "line": 553,
+              "line": 682,
               "name": "new",
               "vis": "pub"
             }
@@ -10673,18 +10939,24 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 590,
+          "line": 721,
           "methods": [
             {
               "class": "production",
-              "line": 592,
+              "line": 723,
               "name": "light",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 624,
+              "line": 763,
               "name": "dark",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 818,
+              "name": "with_density",
               "vis": "pub"
             }
           ],
@@ -10695,11 +10967,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 710,
+          "line": 910,
           "methods": [
             {
               "class": "production",
-              "line": 712,
+              "line": 912,
               "name": "default",
               "vis": ""
             }
@@ -10718,6 +10990,11 @@
             "file": "tests/app.rs",
             "match": "import",
             "tests": 32
+          },
+          {
+            "file": "tests/app_fonts.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/bench_list_frames.rs",
@@ -10765,6 +11042,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/engine_contract.rs",
             "match": "import",
             "tests": 50
@@ -10797,7 +11079,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/invalidation_counts.rs",
@@ -10860,6 +11142,11 @@
             "tests": 41
           },
           {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
+          },
+          {
             "file": "tests/scroll.rs",
             "match": "import",
             "tests": 82
@@ -10893,6 +11180,11 @@
             "file": "tests/split_input.rs",
             "match": "import",
             "tests": 37
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 6
           },
           {
             "file": "tests/switch.rs",
@@ -12922,6 +13214,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/focus_ring_clip.rs",
             "match": "import",
             "tests": 17
@@ -12954,7 +13251,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 10
+            "tests": 11
           },
           {
             "file": "tests/ime_focus.rs",
@@ -13020,6 +13317,11 @@
             "file": "tests/rich_text.rs",
             "match": "import",
             "tests": 41
+          },
+          {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
           },
           {
             "file": "tests/scroll_row.rs",
@@ -13254,7 +13556,7 @@
       "implementors": [
         {
           "class": "production",
-          "line": 667,
+          "line": 742,
           "path": "src/app.rs",
           "type": "HostText"
         },
@@ -13282,7 +13584,7 @@
       "implementors": [
         {
           "class": "production",
-          "line": 673,
+          "line": 748,
           "path": "src/app.rs",
           "type": "HostText"
         }
@@ -13388,31 +13690,31 @@
       "implementors": [
         {
           "class": "production",
-          "line": 627,
+          "line": 702,
           "path": "src/app.rs",
           "type": "HostMeasure"
         },
         {
           "class": "production",
-          "line": 661,
+          "line": 736,
           "path": "src/app.rs",
           "type": "HostText"
         },
         {
           "class": "production",
-          "line": 261,
+          "line": 293,
           "path": "src/host.rs",
           "type": "Context"
         },
         {
           "class": "production",
-          "line": 269,
+          "line": 301,
           "path": "src/host.rs",
           "type": "UiHost + '_"
         },
         {
           "class": "production",
-          "line": 275,
+          "line": 307,
           "path": "src/host.rs",
           "type": "TextSystem"
         },
@@ -13430,7 +13732,7 @@
         },
         {
           "class": "production",
-          "line": 367,
+          "line": 374,
           "path": "src/testing/host.rs",
           "type": "FakeHost"
         }
@@ -13584,13 +13886,13 @@
         },
         {
           "class": "production",
-          "line": 190,
+          "line": 213,
           "path": "src/host.rs",
           "type": "Context"
         },
         {
           "class": "production",
-          "line": 373,
+          "line": 380,
           "path": "src/testing/host.rs",
           "type": "FakeHost"
         }
@@ -13670,19 +13972,31 @@
           "name": "system_theme"
         },
         {
-          "line": 159,
+          "line": 158,
+          "name": "load_font"
+        },
+        {
+          "line": 164,
+          "name": "system_font"
+        },
+        {
+          "line": 170,
+          "name": "set_generic"
+        },
+        {
+          "line": 177,
           "name": "create_texture"
         },
         {
-          "line": 165,
+          "line": 183,
           "name": "update_texture"
         },
         {
-          "line": 175,
+          "line": 193,
           "name": "destroy_texture"
         },
         {
-          "line": 180,
+          "line": 198,
           "name": "max_texture_dimension"
         }
       ],
@@ -13692,7 +14006,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 565,
+  "src_tests": 567,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -13834,6 +14148,11 @@
             "file": "tests/focus_ring_clip.rs",
             "match": "import",
             "tests": 17
+          },
+          {
+            "file": "tests/rounded_clip.rs",
+            "match": "import",
+            "tests": 11
           },
           {
             "file": "tests/split_input.rs",
@@ -14113,7 +14432,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 10,
+          "line": 13,
           "name": "Image",
           "path": "src/widgets/image.rs",
           "vis": "pub"
@@ -14121,7 +14440,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 10,
+          "line": 13,
           "name": "ImageFit",
           "path": "src/widgets/image.rs",
           "vis": "pub"
@@ -14129,7 +14448,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 10,
+          "line": 13,
           "name": "ImageSource",
           "path": "src/widgets/image.rs",
           "vis": "pub"
@@ -14158,7 +14477,12 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "name",
-            "tests": 10
+            "tests": 11
+          },
+          {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
           }
         ],
         "unit": 5
@@ -14801,6 +15125,11 @@
             "tests": 31
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/focus_visible.rs",
             "match": "import",
             "tests": 32
@@ -14985,6 +15314,11 @@
             "file": "tests/context_menu.rs",
             "match": "import",
             "tests": 16
+          },
+          {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
           },
           {
             "file": "tests/focus_visible.rs",
@@ -16161,6 +16495,11 @@
             "tests": 46
           },
           {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
+          },
+          {
             "file": "tests/focus_ring_clip.rs",
             "match": "import",
             "tests": 17
@@ -16342,6 +16681,11 @@
             "file": "tests/dock.rs",
             "match": "import",
             "tests": 31
+          },
+          {
+            "file": "tests/elevation.rs",
+            "match": "import",
+            "tests": 12
           },
           {
             "file": "tests/focus_ring_clip.rs",
