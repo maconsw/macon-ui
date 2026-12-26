@@ -124,6 +124,9 @@
 //! | `Radio.selected` | `PAINT` |
 //! | `Slider`: value (already clamped, never `NaN`), `min`, `max` | `PAINT` |
 //! | `Slider.step`, `Slider.on_change`: different closure | no bit (only dispatch reads them) |
+//! | `RichText`: text, where runs start and end, weight, italic, code | `LAYOUT \| PAINT` |
+//! | `RichText`: colors of the runs, `selectable` | `PAINT` |
+//! | `WidgetState.rich_text` (the selection) | `PAINT` |
 //! | `Image.source`: pixel size, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: texture handle, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Texture content changes while the handle stays the same | no bit (the app requests a frame itself after `update_texture`) |
@@ -288,6 +291,7 @@ use crate::components::kinds::modal::Placement;
 use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::progress::ProgressBar;
 use crate::components::kinds::radio::{Radio, RadioSpec};
+use crate::components::kinds::rich_text::{RichText, Run, RunLook};
 use crate::components::kinds::slider::Slider;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
@@ -502,6 +506,8 @@ struct KindFacts<'a, Msg> {
     image: Option<ImageFacts>,
     /// Neo và `match_width` của `popup`; đổi ⇒ `LAYOUT`.
     popup: Option<(&'a Anchor, bool)>,
+    /// Chữ nhiều kiểu: chữ, chỗ chia đoạn và kiểu đo được (đổi ⇒ `LAYOUT | PAINT`); màu và `selectable` (đổi ⇒ `PAINT`).
+    rich: Option<&'a RichText>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -524,6 +530,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
@@ -543,6 +550,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
@@ -562,6 +570,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
             text: None,
@@ -581,6 +590,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::Panel
         | ElementKind::Row
@@ -607,6 +617,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::Modal {
             // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
@@ -634,6 +645,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::Popup {
             anchor,
@@ -659,6 +671,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: Some((anchor, *match_width)),
+            rich: None,
         },
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
@@ -692,6 +705,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::TextInput(input) => {
@@ -727,6 +741,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::TextArea(area) => {
@@ -768,6 +783,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 }),
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::SplitPane(spec) => {
@@ -796,6 +812,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::Splitter(axis) => KindFacts {
@@ -816,6 +833,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             area: None,
             image: None,
             popup: None,
+            rich: None,
         },
         ElementKind::Checkbox(checkbox) => {
             // Destructure đủ: thêm trường vào `Checkbox` thì phải quyết nó vào ô nào. `on_toggle` chỉ dispatch đọc.
@@ -842,6 +860,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::Switch(switch) => {
@@ -869,6 +888,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::ProgressBar(progress) => {
@@ -891,6 +911,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::RadioGroup(spec) => {
@@ -918,6 +939,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::Radio(radio) => {
@@ -940,8 +962,29 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
+        ElementKind::RichText(rich) => KindFacts {
+            text: None,
+            pressable: None,
+            placement: None,
+            scrim: None,
+            paint_key: None,
+            focusable: None,
+            tab_bar: None,
+            input_text: None,
+            list_entry: None,
+            virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            control: None,
+            area: None,
+            image: None,
+            popup: None,
+            rich: Some(rich),
+        },
         ElementKind::Slider(slider) => {
             // Vẽ đọc giá trị **đã kẹp** (nên không bao giờ `NaN`) và khoảng; `step` và `on_change` chỉ dispatch đọc.
             let Slider {
@@ -969,6 +1012,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::Dock(parts) => {
@@ -996,6 +1040,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::VirtualList(list) => {
@@ -1028,6 +1073,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 area: None,
                 image: None,
                 popup: None,
+                rich: None,
             }
         }
         ElementKind::Image(image) => {
@@ -1062,6 +1108,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 control: None,
                 area: None,
                 popup: None,
+                rich: None,
                 image: Some(ImageFacts {
                     texture: *texture,
                     size: (*width, *height),
@@ -1167,7 +1214,46 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
             bits |= Invalidation::PAINT;
         }
     }
+    if let (Some(old), Some(new)) = (old.rich, new.rich) {
+        bits |= classify_rich_text(old, new);
+    }
     bits
+}
+
+/// So hai `RichText`. Destructure đủ: thêm trường vào `RichText`, `Run` hay `RunLook` thì phải quyết nó vào ô nào.
+fn classify_rich_text(old: &RichText, new: &RichText) -> Invalidation {
+    let RichText {
+        text: old_text,
+        runs: old_runs,
+        selectable: old_selectable,
+    } = old;
+    let RichText {
+        text: new_text,
+        runs: new_runs,
+        selectable: new_selectable,
+    } = new;
+    let measured = |run: &Run| {
+        let Run { range, look } = run;
+        let RunLook {
+            weight,
+            italic,
+            code,
+            color: _,
+        } = *look;
+        (range.clone(), weight, italic, code)
+    };
+    let same_layout = old_text == new_text
+        && old_runs
+            .iter()
+            .map(measured)
+            .eq(new_runs.iter().map(measured));
+    if !same_layout {
+        LAYOUT_PAINT
+    } else if old_runs != new_runs || old_selectable != new_selectable {
+        Invalidation::PAINT
+    } else {
+        Invalidation::NONE
+    }
 }
 
 /// So hai hàng danh sách (U-LIST). Trừ hàng của menu, hàng có chiều cao cố định (`controls.list_row_height`, không đọc chữ)
@@ -1620,6 +1706,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         split_sizes: old_split,
         drop_preview: old_preview,
         focus_visible: old_focus_visible,
+        rich_text: old_rich_text,
         // Chỉ đổi khung qua `scroll_offset`: `scroll::sync_offsets` ghi độ lệch đã bám cuối trong cùng khung.
         end: _,
     } = old;
@@ -1637,6 +1724,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         split_sizes: new_split,
         drop_preview: new_preview,
         focus_visible: new_focus_visible,
+        rich_text: new_rich_text,
         end: _,
     } = new;
     let mut bits = Invalidation::NONE;
@@ -1657,6 +1745,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_area_caret != new_area_caret
         || old_preview != new_preview
         || old_focus_visible != new_focus_visible
+        || old_rich_text != new_rich_text
     {
         bits |= Invalidation::PAINT;
     }
@@ -1679,6 +1768,7 @@ mod tests {
     use crate::widget_state::scroll::EndState;
     use crate::widgets::popup::Popup;
     use crate::widgets::radio::RadioGroup;
+    use crate::widgets::rich_text::TextRun;
     use crate::widgets::tabs::StatusBadge;
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
@@ -1937,6 +2027,7 @@ mod tests {
             radio_group(&["a", "b"], Some(0)),
             radio("a", false),
             slider(0.5, |s| s),
+            Element::rich_text(RichText::new(["x"])),
             dock(0.5, 120.0),
             popup("a", |p| p),
         ]
@@ -2275,6 +2366,18 @@ mod tests {
                 ]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
+            ElementKind::RichText(rich) => {
+                let RichText {
+                    text: _,
+                    runs: _,
+                    selectable: _,
+                } = rich;
+                &[
+                    "kind.rich_text.text",
+                    "kind.rich_text.runs",
+                    "kind.rich_text.selectable",
+                ]
+            }
             ElementKind::Checkbox(checkbox) => {
                 let Checkbox {
                     label: _,
@@ -2369,7 +2472,7 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 14] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 15] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
@@ -2384,6 +2487,7 @@ mod tests {
             split_sizes: _,
             drop_preview: _,
             focus_visible: _,
+            rich_text: _,
             end: _,
         } = state;
         [
@@ -2400,6 +2504,7 @@ mod tests {
             "state.split_sizes",
             "state.drop_preview",
             "state.focus_visible",
+            "state.rich_text",
             "state.end",
         ]
     }
@@ -3781,6 +3886,46 @@ mod tests {
         Element::slider(with(Slider::new(value, |_| Msg::A)))
     }
 
+    fn rich_text_rows() -> Vec<Row> {
+        let of = |runs: Vec<TextRun>| Element::rich_text(RichText::new(runs));
+        let plain = || TextRun::new("ab");
+        let base = || of(vec![plain(), TextRun::new("c").code()]);
+        let last = |run: TextRun| of(vec![plain(), run]);
+        vec![
+            row(
+                "kind.rich_text.text",
+                base(),
+                last(TextRun::new("d").code()),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.rich_text.runs",
+                base(),
+                last(TextRun::new("c").bold()),
+                LAYOUT | PAINT,
+            ),
+            // Cùng chữ, chia đoạn ở chỗ khác.
+            row(
+                "kind.rich_text.runs",
+                base(),
+                of(vec![TextRun::new("a"), TextRun::new("bc").code()]),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.rich_text.runs",
+                base(),
+                last(TextRun::new("c").code().color(ColorRole::Error)),
+                PAINT,
+            ),
+            row(
+                "kind.rich_text.selectable",
+                of(vec![plain()]),
+                Element::rich_text(RichText::new([plain()]).selectable(false)),
+                PAINT,
+            ),
+        ]
+    }
+
     fn slider_rows() -> Vec<Row> {
         let base = || slider(0.5, |s| s);
         vec![
@@ -3896,6 +4041,7 @@ mod tests {
         rows.extend(progress_rows());
         rows.extend(radio_rows());
         rows.extend(slider_rows());
+        rows.extend(rich_text_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(popup_rows());
@@ -4017,7 +4163,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 28, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 29, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -4078,6 +4224,7 @@ mod tests {
             split_sizes: None,
             drop_preview: None,
             focus_visible: false,
+            rich_text: None,
             end: EndState::default(),
         }
     }
@@ -4111,6 +4258,18 @@ mod tests {
     fn on_item(key: Option<&str>) -> WidgetState {
         WidgetState {
             active_item: key.map(crate::id::Key::new),
+            ..st(0.0, false, false, false)
+        }
+    }
+
+    /// `RichText` đang chọn `range` của "ab".
+    fn chosen(range: std::ops::Range<usize>) -> WidgetState {
+        WidgetState {
+            rich_text: Some(crate::widget_state::rich_text::TextSelection {
+                text: "ab".into(),
+                anchor: range.start,
+                caret: range.end,
+            }),
             ..st(0.0, false, false, false)
         }
     }
@@ -4270,6 +4429,8 @@ mod tests {
                 },
                 PAINT,
             ),
+            ("state.rich_text", base(), chosen(0..0), PAINT),
+            ("state.rich_text", chosen(0..0), chosen(0..1), PAINT),
         ]
     }
 

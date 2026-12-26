@@ -13,6 +13,7 @@ use macon_ui::layouts::{Length, ScrollInfo};
 use macon_ui::runtime::Ui;
 use macon_ui::testing::Harness;
 use macon_ui::widgets::list::{ListItem, ListView};
+use macon_ui::widgets::rich_text::RichText;
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 const VIEWPORT: Size = Size {
@@ -29,6 +30,8 @@ enum Body {
     Tall(f32),
     /// Nhãn xuống dòng theo bề rộng.
     Text(String),
+    /// `RichText`, chọn được.
+    Rich(String),
     /// Nút cao 40.
     Button,
 }
@@ -113,6 +116,7 @@ impl Ui for App {
                 let content = match body {
                     Body::Tall(h) => Element::column(vec![]).height(Length::Fixed(*h)),
                     Body::Text(text) => Element::label(text.as_str()).wrap(true),
+                    Body::Rich(text) => Element::rich_text(RichText::new([text.as_str()])),
                     Body::Button => Element::button("Copy", Msg::Pressed(*id))
                         .height(Length::Fixed(40.0))
                         .with_key("copy"),
@@ -238,6 +242,23 @@ fn a_wrapping_label_gives_its_row_the_height_of_its_lines() {
     assert_eq!(top(&h, 1), one);
     post(&mut h, Msg::Width(100.0));
     assert!(rect(&h, 1).size.height > long, "hẹp hơn thì cao hơn");
+}
+
+/// Câu trả lời dài ra trong khi người dùng đang đọc phía trên nó.
+#[test]
+fn rich_text_rows_take_the_height_of_their_lines_and_can_grow() {
+    let text = |words: u32| Body::Rich(vec!["word"; words as usize].join(" "));
+    let mut items: Vec<Item> = (0..100).map(|id| (id, text(1 + id * 7 % 60))).collect();
+    let mut h = start(app(items.clone()));
+    let one = rect(&h, 0).size.height;
+    assert!(rect(&h, 1).size.height > one);
+    wheel(&mut h, -1_000.0);
+    let before = seen(&h);
+    items[before[0].0 as usize - 1].1 = text(90);
+    items[99].1 = text(200);
+    items.splice(0..0, (200..230).map(|id| (id, text(id % 50))));
+    post(&mut h, Msg::Set(items));
+    assert_eq!(seen(&h), before);
 }
 
 #[test]

@@ -185,6 +185,7 @@ fn legacy_paint_into<Msg>(
                     slider::paint(painter, &ctx, spec);
                     None
                 }
+                ElementKind::RichText(spec) => rich_text::paint(painter, &ctx, spec, state),
                 ElementKind::Checkbox(spec) => {
                     checkbox::paint(painter, &ctx, spec);
                     None

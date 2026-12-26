@@ -10,10 +10,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use self::dock::{DockFrame, Docked};
+use self::rich::{LayoutText, PlainText, RichLayout, RichShape};
 use self::split::{Split, SplitFrame};
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::popup::Anchor;
+use crate::components::kinds::rich_text::RichText;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::switch::track_slot;
 use crate::components::kinds::virtual_list::{RowGrid, measured_height};
@@ -30,7 +32,9 @@ use crate::widget_state::scroll::Hold;
 pub use crate::host::TextMeasure;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
 
+pub(crate) mod caret;
 pub(crate) mod dock;
+pub(crate) mod rich;
 pub(crate) mod split;
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
@@ -290,6 +294,8 @@ pub struct LayoutNode {
     pub(crate) columns: Option<Arc<[ColumnSpan]>>,
     /// Có tổ tiên cuộn ngang (`ScrollRow`): mép trái của `clip` có thể nằm giữa nội dung của nút.
     pub(crate) slides: bool,
+    /// Các dòng chữ của `RichText`; `None` với mọi node khác.
+    pub(crate) rich: Option<Arc<RichLayout>>,
 }
 
 impl LayoutNode {
@@ -314,6 +320,7 @@ impl LayoutNode {
             depth: 0,
             columns: None,
             slides: false,
+            rich: None,
         }
     }
 
@@ -542,6 +549,8 @@ struct KindLayout<'a> {
     lead: f32,
     /// Ảnh: cỡ tự nhiên (dp). Trục `Hug` theo tỉ lệ của nó khi trục kia đã định.
     image: Option<Size>,
+    /// Chữ nhiều kiểu, luôn xuống dòng theo bề rộng ([`rich`]).
+    rich: Option<&'a RichText>,
 }
 
 /// Đặc tính layout của `kind`.
@@ -561,6 +570,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         rows: None,
         lead: 0.0,
         image: None,
+        rich: None,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -724,6 +734,11 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             lead: box_slot(theme),
             ..base
         },
+        ElementKind::RichText(rich) => KindLayout {
+            rich: Some(rich),
+            wrap: true,
+            ..base
+        },
         ElementKind::Image(image) => KindLayout {
             image: Some(image.source.natural_size()),
             ..base
@@ -768,6 +783,8 @@ struct Item<'a> {
     lead: f32,
     /// Xem [`KindLayout::image`].
     image: Option<Size>,
+    /// Xem [`KindLayout::rich`].
+    rich: Option<&'a RichText>,
 }
 
 fn zero() -> Size {
@@ -1153,6 +1170,8 @@ fn scroll_info(
 /// - `Slider`: 160 dp plus horizontal padding `spacing.xs` wide and `controls.control_height` tall when the app does
 ///   not set a size.
 /// - `RadioGroup`: arranges the items like `Column`; each item (`Radio`) like `Checkbox`.
+/// - `RichText`: like a label that wraps: as wide as its longest line, or narrower, and then as tall as the lines it
+///   wraps to.
 /// - `Table`: arranges children like `Column`. The rows of a virtual list inside it take column edges from the header
 ///   cells.
 /// - `SplitPane`: panes and dividers alternate along its axis; a divider is `controls.splitter_size` thick, the panes
@@ -1193,7 +1212,13 @@ pub fn layout<Msg>(
 ) -> Result<LayoutTree, LayoutError> {
     let input = check_layout_input(*input)?;
     let tree = ResolvedTree::resolve(root)?;
-    Ok(layout_resolved(&tree, &input, measure, runtime))
+    Ok(layout_resolved(
+        &tree,
+        &input,
+        &mut PlainText(measure),
+        runtime,
+        None,
+    ))
 }
 
 /// Đầu vào layout đã qua [`check_layout_input`]: chỉ dựng được qua hàm đó, nên [`layout_resolved`] nhận nó thì không
@@ -1377,8 +1402,9 @@ pub(crate) fn popup_origin(
 pub(crate) fn layout_resolved<Msg>(
     tree: &ResolvedTree<'_, Msg>,
     input: &CheckedLayoutInput<'_>,
-    measure: &mut dyn TextMeasure,
+    measure: &mut dyn LayoutText,
     runtime: &UiRuntime,
+    previous: Option<&LayoutTree>,
 ) -> LayoutTree {
     let input = input.get();
     let viewport = input.viewport;
@@ -1452,7 +1478,7 @@ pub(crate) fn layout_resolved<Msg>(
                 mode: k.mode,
                 text: k.text,
                 text_style,
-                wrap: k.wrap && element.style_props().wrap,
+                wrap: k.wrap && (k.rich.is_some() || element.style_props().wrap),
                 shrinkable: k.shrinkable,
                 pad,
                 floor: sane(floor),
@@ -1461,6 +1487,7 @@ pub(crate) fn layout_resolved<Msg>(
                 scrolls: k.scrolls,
                 lead: sane(k.lead),
                 image: k.image,
+                rich: k.rich,
                 end: false,
             }
         })
@@ -1518,15 +1545,26 @@ pub(crate) fn layout_resolved<Msg>(
     let mut own = vec![zero(); n]; // hộp chữ chưa xuống dòng
     let mut measured = vec![zero(); n]; // tự nhiên + padding, chưa áp Length/min/max
     let mut nat = vec![zero(); n]; // kích thước ngoài khi chưa bị cha ép
+    // Chữ nhiều kiểu, theo chỉ số giảm dần (lượt 1 và lượt 3 cùng đi ngược).
+    let mut shapes: Vec<(usize, Arc<RichShape>)> = Vec::new();
+    let old_rich = |i: usize| previous.and_then(|old| old.get(&ids[i].id)?.rich.as_ref());
     for i in (0..n).rev() {
         let it = &items[i];
         let p = it.props;
-        let text = match it.text {
-            Some(t) => {
+        let text = match (it.text, it.rich) {
+            (Some(t), _) => {
                 let s = measure.measure(t, &it.text_style);
                 Size::new(sane(s.width), sane(s.height))
             }
-            None => zero(),
+            (None, Some(spec)) => {
+                let old = old_rich(i).map(|rich| rich.shape());
+                let mono = theme.typography.mono;
+                let shape = RichShape::measure(spec, &it.text_style, mono, measure, old);
+                let s = shape.natural();
+                shapes.push((i, shape));
+                Size::new(sane(s.width), sane(s.height))
+            }
+            (None, None) => zero(),
         };
         let kids = match it.mode {
             Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),
@@ -1691,6 +1729,9 @@ pub(crate) fn layout_resolved<Msg>(
     // Lượt 3 (dưới lên): chiều cao theo bề rộng đã định (nhãn xuống dòng).
     let mut hh = vec![0.0f32; n];
     let mut wrap_width = vec![None; n];
+    let mut shapes = shapes.into_iter().peekable();
+    // Cũng theo chỉ số giảm dần: lượt 4 lấy từ cuối.
+    let mut rich_layouts: Vec<(usize, Arc<RichLayout>)> = Vec::new();
     for i in (0..n).rev() {
         let it = &items[i];
         let p = it.props;
@@ -1705,6 +1746,15 @@ pub(crate) fn layout_resolved<Msg>(
                 sane(measure.measure(t, &it.text_style.with_max_width(cw)).height)
             }
             _ => own[i].height,
+        };
+        let own_h = match shapes.next_if(|&(at, _)| at == i) {
+            Some((_, shape)) => {
+                let rich = RichLayout::new(shape, narrower.then_some(cw), old_rich(i));
+                let height = sane(rich.height());
+                rich_layouts.push((i, rich));
+                height
+            }
+            None => own_h,
         };
         // Ảnh: cao `Hug` theo bề rộng đã định; cao khác thì góp cỡ tự nhiên.
         let own_h = match it.image {
@@ -2127,6 +2177,9 @@ pub(crate) fn layout_resolved<Msg>(
             columns: row_columns,
             slides: parent
                 .is_some_and(|p| nodes[p].slides || items[p].scrolls == Some(SplitAxis::Row)),
+            rich: rich_layouts
+                .pop_if(|(at, _)| *at == i)
+                .map(|(_, rich)| rich),
         });
     }
     let mut tree = LayoutTree::from_nodes(nodes);
