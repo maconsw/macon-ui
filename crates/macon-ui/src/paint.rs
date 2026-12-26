@@ -624,13 +624,15 @@ impl Room {
     ///
     /// Một cạnh lùi về mép clip khi vòng vượt mép đó mà cạnh của chính nút thì chưa (sát mép vẫn là chưa): vòng luôn trọn
     /// vẹn quanh phần thấy được. Cạnh của nút đã cuộn khuất thì để nguyên và bị clip cắt: chỗ hở cho biết nút còn phần nữa.
-    /// Vòng cũng dừng trước dải thanh cuộn của tổ tiên, và trước dải của chính nút khi cạnh đó đã phải lùi.
-    fn fit(&self, own: Rect, ring: Rect, scale: f32) -> (Rect, bool) {
+    /// Vòng cũng dừng trước dải thanh cuộn của tổ tiên, và trước dải của chính nút khi cạnh đó đã phải lùi. Ở cạnh đã cuộn khuất
+    /// thì dải của tổ tiên thu hẹp vùng clip trả về thay vì khép vòng: cạnh vẫn hở mà vòng không đè lên thanh.
+    fn fit(&self, own: Rect, ring: Rect, scale: f32) -> (Rect, Option<Rect>, bool) {
         let tolerance = 0.5 / scale;
         let [left, top, right, bottom] = edges(ring);
         let mut fitted = [left, top, right, bottom];
-        if let Some(clip) = self.clip {
-            let (own, clip) = (edges(own), edges(clip));
+        let own = edges(own);
+        let mut clip = self.clip;
+        if let Some(clip) = clip.map(edges) {
             for side in 0..2 {
                 if fitted[side] < clip[side] && own[side] >= clip[side] - tolerance {
                     fitted[side] = clip[side];
@@ -643,15 +645,31 @@ impl Room {
             }
         }
         for (side, bar) in [(2, self.bars.0), (3, self.bars.1)] {
-            fitted[side] = bar.map_or(fitted[side], |bar| fitted[side].min(bar));
+            let Some(bar) = bar else {
+                continue;
+            };
+            match clip.map(edges) {
+                Some(mut cut) if own[side] > cut[side] + tolerance => {
+                    if bar < cut[side] {
+                        cut[side] = bar;
+                        clip = Some(from_edges(cut));
+                    }
+                }
+                _ => fitted[side] = fitted[side].min(bar),
+            }
         }
-        let [x1, y1, x2, y2] = fitted;
-        let size = Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0));
         (
-            Rect::new(Point::new(x1, y1), size),
+            from_edges(fitted),
+            clip,
             fitted != [left, top, right, bottom],
         )
     }
+}
+
+/// Rect có bốn mép trái, trên, phải, dưới; mép ngược thứ tự thì cỡ 0.
+fn from_edges([x1, y1, x2, y2]: [f32; 4]) -> Rect {
+    let size = Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0));
+    Rect::new(Point::new(x1, y1), size)
 }
 
 /// Bốn mép của `r`: trái, trên, phải, dưới.
@@ -702,8 +720,8 @@ fn focus_ring<Msg>(
     }
     let width = focus_ring_width(theme);
     let whole = focus_ring_box(own, theme, painter.scale);
-    let (rect, pulled) = room.fit(own, whole, painter.scale);
-    if !has_area(rect) {
+    let (rect, clip, pulled) = room.fit(own, whole, painter.scale);
+    if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
         return None;
     }
     let default_radius = match element.kind() {
@@ -762,7 +780,7 @@ fn focus_ring<Msg>(
             .rounded(radius)
             .bordered(width, theme.colors.focus_ring),
         contrast,
-        clip: room.clip,
+        clip,
     })
 }
 

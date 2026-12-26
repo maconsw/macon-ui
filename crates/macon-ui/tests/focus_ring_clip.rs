@@ -413,6 +413,61 @@ fn nested_scroll_areas_pull_the_ring_in_at_the_edge_that_cuts() {
     assert_eq!(got, [20.0, -2.0, 140.0, 60.0]);
 }
 
+/// Cạnh phải đã cuộn khuất theo vùng ngang vẫn để hở dù vùng dọc bên ngoài có thanh cuộn ở đúng mép đó; vòng không đè lên thanh.
+#[test]
+fn an_edge_cut_by_a_scroll_row_stays_open_beside_the_scroll_bar_of_the_outer_view() {
+    let mut h = started(1.0, || {
+        let wide = Element::button("b", none())
+            .width(Length::Fixed(300.0))
+            .height(Length::Fixed(30.0));
+        view_of(vec![
+            Element::scroll_row(vec![wide.with_key("w")])
+                .width(Length::Fill(1.0))
+                .height(Length::Fixed(60.0))
+                .with_key("inner"),
+            Element::panel(vec![]).height(Length::Fixed(400.0)),
+        ])
+    });
+    let outer = h.layout().get(&id(["s"])).unwrap().scroll.unwrap();
+    assert!(outer.thumb.is_some());
+    let w = id(["s", "inner", "w"]);
+    let got = focused_edges(&mut h, &w);
+    assert_eq!(edges(h.rect_of(&w).unwrap())[2], 320.0, "cạnh phải bị cắt");
+    assert_eq!((got[0], got[1], got[2]), (VIEW[0], VIEW[1], 322.0));
+    let clip = edges(ring(&h).unwrap().1.expect("có clip"));
+    assert_eq!(clip, [VIEW[0], VIEW[1], outer.track.origin.x, 80.0]);
+}
+
+/// Như trên, đổi trục: vùng dọc nằm trong vùng ngang có thanh cuộn.
+#[test]
+fn an_edge_cut_by_a_scroll_view_stays_open_beside_the_scroll_bar_of_the_outer_row() {
+    let mut h = started(1.0, || {
+        let tall = Element::button("b", none())
+            .width(Length::Fixed(60.0))
+            .height(Length::Fixed(200.0));
+        let inner = Element::scroll_view(vec![tall.with_key("w")])
+            .width(Length::Fixed(120.0))
+            .height(Length::Fixed(100.0))
+            .with_key("inner");
+        let tail = Element::panel(vec![]).width(Length::Fixed(400.0));
+        Element::column(vec![
+            Element::scroll_row(vec![inner, tail])
+                .width(Length::Fixed(200.0))
+                .height(Length::Fixed(100.0))
+                .with_key("s"),
+        ])
+        .padding(Insets::all(20.0))
+    });
+    let outer = h.layout().get(&id(["s"])).unwrap().scroll.unwrap();
+    assert!(outer.thumb.is_some());
+    let w = id(["s", "inner", "w"]);
+    let got = focused_edges(&mut h, &w);
+    assert_eq!(edges(h.rect_of(&w).unwrap())[3], 220.0, "cạnh dưới bị cắt");
+    assert_eq!((got[1], got[3]), (VIEW[1], 222.0));
+    let clip = edges(ring(&h).unwrap().1.expect("có clip"));
+    assert_eq!(clip[3], outer.track.origin.y);
+}
+
 #[test]
 fn a_widget_inside_the_content_of_a_split_pane_has_a_whole_ring() {
     let mut h = started(1.0, || {
