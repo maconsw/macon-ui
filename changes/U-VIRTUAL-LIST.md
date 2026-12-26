@@ -1,6 +1,7 @@
 # U-VIRTUAL-LIST V1: danh sách ảo, hàng cao bằng nhau
 
-Cài đặt V1 (`RowHeight::Fixed`) của `changes/U-VIRTUAL-LIST-design.md`. V2 (chiều cao hàng khác nhau) không làm: chờ chủ dự án.
+Cài đặt V1 (`RowHeight::Fixed`) của `changes/U-VIRTUAL-LIST-design.md`. V2 (chiều cao hàng khác nhau) không làm ở
+WP này; đã làm sau trong #158: `changes/U-VARIABLE-LIST.md`.
 
 ## Phép đo: quy tắc, đăng ký trước khi đo
 

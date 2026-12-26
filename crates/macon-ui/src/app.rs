@@ -775,7 +775,8 @@ fn apply_tree<Msg>(
         }
     }
     for window in windows {
-        runtime.materialized(&window.id, window.rows.clone(), window.grid);
+        let rows = window.rows.clone();
+        runtime.materialized(&window.id, rows, window.grid.clone(), window.shift);
     }
     stats.applies += 1;
     stats.node_allocs += runtime.node_allocs() - allocs_before;
@@ -814,13 +815,18 @@ fn build_frame<Msg: Clone>(
     let (mut texts, previous) = (delta.texts, delta.previous);
     let mut tree_layout = layout_pass(resolved, checked, runtime, &mut texts, previous, host);
     stats.layout_passes += 1;
-    scroll::sync_offsets(runtime, &tree_layout);
+    // Danh sách ảo đo chiều cao hàng: mỗi lượt layout có thể cho số đo mới, nên khung có thể cần thêm vài lượt.
+    let measures = !tree_layout.row_grids().is_empty();
+    commit_layout(runtime, &tree_layout, scale);
+    if !measures {
+        scroll::settle_ends(runtime, &tree_layout);
+    }
     // Chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout, runtime);
     // Hàng hoạt động của mọi danh sách trỏ vào một hàng đang có (mục bị xoá, nhóm thu...) trước khi focus, cuộn và vẽ đọc nó.
     dispatch::settle_active(&index, runtime);
     // Tab chọn nằm trong dải đã vẽ (reset, chèn tab, tab chọn đổi...), trừ độ lệch người dùng đã chọn. Cuộn của
-    // `ScrollView` (kể cả lần layout lại do `apply_request` dưới đây) chỉ dời thanh theo chiều dọc, không đổi hình học
+    // `ScrollView` (kể cả lần layout lại do `scroll::reveal` dưới đây) chỉ dời thanh theo chiều dọc, không đổi hình học
     // của dải, nên một lần là đủ.
     dispatch::settle_tabs(delta.painted, &index, runtime, &fresh, theme, scale);
     // Modal mở/đóng đổi focus (vào modal, trả về) trước khi `UiCx::focus` đang chờ và phạm vi focus được áp. Chỉ layout
@@ -836,47 +842,81 @@ fn build_frame<Msg: Clone>(
     if let Some(target) = modal_focus.filter(|target| runtime.focused() == Some(target)) {
         runtime.scroll_intent(ScrollIntent::ModalFocus(target));
     }
-    let moved = scroll::apply_request(runtime, &tree_layout, theme, scale);
+    let shown = runtime.take_scroll_request();
+    let reveal = |runtime: &mut UiRuntime, layout: &LayoutTree| {
+        let target = shown.as_ref();
+        target.is_some_and(|target| scroll::reveal(runtime, layout, target, theme, scale))
+    };
+    let mut moved = reveal(runtime, &tree_layout);
     // Danh sách ảo: độ lệch cuộn của khung nay đã cố định, nên dải hàng thấy được tính từ layout đầu là dải của layout cuối
-    // (`virtual_list::visible`). Còn thiếu hàng thì dựng trên bản sao của cây và áp lần hai; không có lần thứ ba.
-    let windows = virtual_list::missing(resolved, &tree_layout, runtime, checked.get());
-    let mut second = None;
+    // (`virtual_list::visible`). Còn thiếu hàng thì dựng trên bản sao của cây và áp lần hai; không có lần thứ ba, trừ khi có danh
+    // sách đo chiều cao hàng: hàng vừa đo thấp hơn ước lượng thì vùng nhìn còn hở, và đích cuộn tới có thể đã dời.
+    let mut second: Option<Element<Msg>> = None;
     let mut error = None;
-    if windows.is_empty() {
+    for round in 0..MAX_MEASURE_ROUNDS {
+        let again = second.as_ref().map(ResolvedTree::resolve);
+        let current = match &again {
+            Some(Ok(again)) => again,
+            _ => resolved,
+        };
+        let windows = virtual_list::missing(current, &tree_layout, runtime, checked.get(), round);
+        if windows.is_empty() && !moved {
+            break;
+        }
         if moved {
+            // Chỗ vừa cuộn tới thay chỗ đang đọc lúc đầu khung.
+            let target = shown.as_ref();
+            let holds = virtual_list::holds(&tree_layout, runtime, checked.get(), target);
+            runtime.set_holds(holds);
+        }
+        let mut next = None;
+        if windows.is_empty() {
             // Cùng cây và cùng đầu vào đã kiểm với lần layout đầu: layout lại với độ lệch mới.
             (tree_layout, index) = layout_again(
-                resolved,
+                current,
                 checked,
                 runtime,
                 (&mut texts, &tree_layout),
                 stats,
                 host,
             );
-        }
-    } else {
-        let mut next = tree.clone();
-        match fill_rows(&mut next, &windows, runtime) {
-            Ok(filled) => {
-                let lives = apply_tree(runtime, &filled, Some(tree), &windows, stats);
-                gone.extend(lives.gone);
-                (tree_layout, index) = layout_again(
-                    &filled,
-                    checked,
-                    runtime,
-                    (&mut texts, &tree_layout),
-                    stats,
-                    host,
-                );
-                second = Some(next);
+        } else {
+            let mut wider = current.root().clone();
+            match fill_rows(&mut wider, &windows, runtime) {
+                Ok(filled) => {
+                    let old = Some(current.root());
+                    let lives = apply_tree(runtime, &filled, old, &windows, stats);
+                    gone.extend(lives.gone);
+                    (tree_layout, index) = layout_again(
+                        &filled,
+                        checked,
+                        runtime,
+                        (&mut texts, &tree_layout),
+                        stats,
+                        host,
+                    );
+                    next = Some(wider);
+                }
+                // E3: chốt khung trên lần áp trước đó. Độ lệch mà `scroll::reveal` vừa ghi được trả về đúng độ lệch của layout
+                // đó, và yêu cầu cuộn (đã lấy ra) bị bỏ.
+                Err(e) => {
+                    scroll::restore_offsets(runtime, &tree_layout, scale);
+                    error = Some(e);
+                    break;
+                }
             }
-            // E3: chốt khung trên lần áp đầu. Độ lệch mà `apply_request` vừa ghi được trả về đúng độ lệch của layout đó, và
-            // yêu cầu cuộn (đã lấy ra) bị bỏ.
-            Err(e) => {
-                scroll::restore_offsets(runtime, &tree_layout, scale);
-                error = Some(e);
-            }
         }
+        drop(again);
+        second = next.or(second);
+        if !measures {
+            break;
+        }
+        commit_layout(runtime, &tree_layout, scale);
+        moved = round < MAX_REVEALS && reveal(runtime, &tree_layout);
+    }
+    runtime.set_holds(Vec::new());
+    if measures {
+        scroll::settle_ends(runtime, &tree_layout);
     }
     // Phím đang giữ mà đích bị xoá, đặt lại hoặc ra ngoài phạm vi focus mới (modal vừa mở phía trên nó) bị quên, dù
     // đích đó chuyển tiếp hay là `ScrollView` đang cuộn theo lần lặp.
@@ -895,17 +935,31 @@ fn build_frame<Msg: Clone>(
     }
 }
 
-/// Lượt layout thứ hai (và cuối) của một khung (`first`: lượt đầu), với độ lệch cuộn và cây cuối cùng; focus và capture
-/// chốt lại trên nó.
+/// Số lần nhiều nhất một khung dựng thêm hàng và layout lại cho các danh sách ảo đo chiều cao hàng. Mỗi lần nới dải gấp đôi, nên vài
+/// lần là đủ cả khi ước lượng cao gấp trăm lần hàng thật; con số này chỉ chặn vòng lặp vô hạn.
+const MAX_MEASURE_ROUNDS: u32 = 32;
+/// Số lần nhiều nhất trong đó đích của yêu cầu cuộn vào tầm nhìn được chỉnh lại theo số đo mới.
+const MAX_REVEALS: u32 = 4;
+
+/// Ghi vào `runtime` những gì một lượt layout quyết định: chiều cao hàng đo được, và độ lệch cuộn.
+fn commit_layout(runtime: &mut UiRuntime, layout: &LayoutTree, scale: f32) {
+    for (list, grid) in layout.row_grids() {
+        runtime.set_row_grid(list, grid);
+    }
+    scroll::sync_offsets(runtime, layout, scale);
+}
+
+/// Một lượt layout sau lượt đầu của khung (`last`: lượt ngay trước), với độ lệch cuộn và cây mới nhất; focus và capture chốt lại trên
+/// nó.
 fn layout_again<Msg: Clone>(
     resolved: &ResolvedTree<'_, Msg>,
     checked: &CheckedLayoutInput<'_>,
     runtime: &mut UiRuntime,
-    (texts, first): (&mut TextSource<'_>, &LayoutTree),
+    (texts, last): (&mut TextSource<'_>, &LayoutTree),
     stats: &mut UiFrameStats,
     host: &mut dyn UiHost,
 ) -> (LayoutTree, InputIndex<Msg>) {
-    let tree_layout = layout_pass(resolved, checked, runtime, texts, Some(first), host);
+    let tree_layout = layout_pass(resolved, checked, runtime, texts, Some(last), host);
     stats.layout_passes += 1;
     let index = InputIndex::build(resolved.root(), &tree_layout, runtime);
     dispatch::settle_focus(&index.focus, runtime, None);
@@ -2596,13 +2650,31 @@ where
         let resolved = ResolvedTree::resolve(&tree)?;
         let checked =
             check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
-        let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
+        let areas = scroll::reading_areas(&resolved, &self.runtime);
+        let areas: Vec<WidgetId> = areas.into_iter().cloned().collect();
+        let plan = virtual_list::predict(
+            &resolved,
+            &areas,
+            &self.layout,
+            &self.runtime,
+            checked.get(),
+        );
+        self.runtime.count_virtual_calls(plan.calls);
+        let (windows, mut holds) = (plan.windows, plan.holds);
         let resolved = if windows.is_empty() {
             resolved
         } else {
             drop(resolved);
             fill_rows(&mut tree, &windows, &mut self.runtime)?
         };
+        scroll::hold_content(
+            &resolved,
+            &areas,
+            &self.layout,
+            &self.runtime,
+            self.scale,
+            &mut holds,
+        );
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         // Áp: từ đây không còn đường lỗi. Bit invalidation của mỗi nút giữ đời so với cây đã dựng (và đã vẽ) lần trước.
         let lives = apply_tree(
@@ -2612,6 +2684,7 @@ where
             &windows,
             &mut self.stats,
         );
+        self.runtime.set_holds(holds);
         dispatch::split::settle(&resolved, &lives.gone, &mut self.runtime, &mut self.input);
         self.input.view_applied();
         let built = build_frame(
@@ -2679,16 +2752,37 @@ where
         let resolved = ResolvedTree::resolve(&tree)?;
         let checked =
             check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
-        let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
+        let areas = scroll::reading_areas(&resolved, &self.runtime);
+        let areas: Vec<WidgetId> = areas.into_iter().cloned().collect();
+        let plan = virtual_list::predict(
+            &resolved,
+            &areas,
+            &self.layout,
+            &self.runtime,
+            checked.get(),
+        );
+        self.runtime.count_virtual_calls(plan.calls);
+        let (windows, mut holds) = (plan.windows, plan.holds);
         if !windows.is_empty() {
             fill_rows(&mut tree, &windows, &mut self.runtime)?;
         }
+        let filled = ResolvedTree::resolve(&tree)?;
+        scroll::hold_content(
+            &filled,
+            &areas,
+            &self.layout,
+            &self.runtime,
+            self.scale,
+            &mut holds,
+        );
         let mut runtime = self.runtime.clone();
         let allocs_before = runtime.node_allocs();
         let report = runtime.reconcile_from(&tree, self.tree.as_ref())?;
         for window in &windows {
-            runtime.materialized(&window.id, window.rows.clone(), window.grid);
+            let rows = window.rows.clone();
+            runtime.materialized(&window.id, rows, window.grid.clone(), window.shift);
         }
+        runtime.set_holds(holds);
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(&tree).map_err(LayoutError::from)?;
         self.stats.applies += 1;
@@ -2757,7 +2851,9 @@ where
         ))?;
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(tree).map_err(LayoutError::from)?;
-        let windows = virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get());
+        let windows =
+            virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get(), 0);
+        let holds = virtual_list::holds(&self.layout, &self.runtime, checked.get(), None);
         let mut scrolled = None;
         let (resolved, lives) = if windows.is_empty() {
             (resolved, Lives::default())
@@ -2773,6 +2869,7 @@ where
             );
             (filled, lives)
         };
+        self.runtime.set_holds(holds);
         let built = build_frame(
             &resolved,
             &checked,

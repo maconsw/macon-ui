@@ -120,9 +120,9 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
   - `radio`: `RadioGroup`, a column of options of which one is selected; one Tab stop, the arrow keys move and select;
   - `slider`: `Slider`, a number in a range with an optional step, set by dragging or with the keyboard; it reports the value while the thumb is being dragged;
   - `image`: `Image`, a texture the application created, fitted into a box, with a source region, sampling and opacity;
-  - `scroll`: vertical `ScrollView` and horizontal `ScrollRow` with a scrollbar and "scroll into view"; a scroll area can stay at its end while content is added (`Element::follow_end`);
+  - `scroll`: vertical `ScrollView` and horizontal `ScrollRow` with a scrollbar and "scroll into view"; a scroll area can stay at its end while content is added, and then keeps what the user is reading in place when older content loads above (`Element::follow_end`);
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
-  - `virtual_list`: `VirtualList`, the same list for thousands of rows of equal height; it builds only the rows around the viewport;
+  - `virtual_list`: `VirtualList`, the same list for thousands of rows, of equal height or as tall as their content (`RowHeight::Estimated`), such as chat messages; it builds only the rows around the viewport;
   - `tabs`: `TabBar`, tabs with status badges;
   - `dock`: `Dock`, nested splits whose cells are groups of tabs; the user moves tabs by dragging (an overflowing tab bar scrolls while a tab is held at its end) or with the keyboard; the application keeps the layout (`DockTree`) and applies the actions it receives;
   - `split`: `SplitPane`, columns or rows separated by splitters the user drags or moves with the arrow keys; the application keeps the sizes;
@@ -168,7 +168,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples):
 
 ## Known limits
 
-- `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists; all its rows must have the same height.
+- `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists.
 - A scroll area has one axis: `ScrollView` scrolls vertically and `Element::scroll_row` horizontally; nest them for both. Content added or resized above what the user is reading moves it.
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the column or row resize cursor of the engine (experimental), not yet checked in a real window.
 - `Dock`: the user moves tabs by dragging them or with Ctrl+Shift+Left/Right, Alt+Shift+arrow and Ctrl+Alt+Shift+arrow (to an outer edge of the dock) on a focused tab bar, and the application receives `DockAction::Move`. Some desktops keep Ctrl+Alt+Shift+arrow for themselves; the application can then offer its own command. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
