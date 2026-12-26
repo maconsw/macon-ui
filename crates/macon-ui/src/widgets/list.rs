@@ -369,7 +369,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
 
 impl<Msg> EntryFacts<Msg> {
     /// Hàng đang chọn (tiêu đề nhóm không bao giờ "đang chọn").
-    fn is_selected(&self) -> bool {
+    pub(crate) fn is_selected(&self) -> bool {
         matches!(self.kind, FactKind::Item { selected: true, .. })
     }
 

@@ -468,8 +468,18 @@ fn a_menu_opened_with_the_mouse_has_no_ring_until_an_arrow_key() {
     let mut h = start();
     h.click(&at("menu-button"));
     assert!(!shows(&h));
-    h.key(NamedKey::ArrowDown);
-    assert_eq!(rings(&h), vec![h.rect_of(&item("1")).unwrap()]);
+    // Mục đầu chưa có dấu gì: phím ↓ đầu tiên tới chính nó, các phím sau đi tiếp.
+    for key in ["0", "1", "2"] {
+        h.key(NamedKey::ArrowDown);
+        assert_eq!(rings(&h), vec![h.rect_of(&item(key)).unwrap()], "{key}");
+    }
+}
+
+#[test]
+fn enter_right_after_opening_a_menu_with_the_mouse_picks_the_first_item() {
+    let mut h = start();
+    h.click(&at("menu-button")).key(NamedKey::Enter);
+    assert_eq!(h.app().picked, vec![0]);
 }
 
 #[test]
@@ -478,6 +488,29 @@ fn a_menu_opened_with_a_key_has_a_ring_on_its_first_item() {
     h.click(&at("menu-button")).press("Escape");
     h.key(NamedKey::Enter);
     assert_eq!(rings(&h), vec![h.rect_of(&item("0")).unwrap()]);
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(rings(&h), vec![h.rect_of(&item("1")).unwrap()]);
+}
+
+#[test]
+fn the_down_arrow_goes_on_from_an_item_the_user_can_already_see() {
+    // Rê tới mục đầu.
+    let mut h = start();
+    h.click(&at("menu-button"));
+    let first = centre(&h, &item("0"));
+    h.hover(first).key(NamedKey::ArrowDown);
+    assert_eq!(rings(&h), vec![h.rect_of(&item("1")).unwrap()], "rê");
+    // Gõ chữ.
+    let mut h = start();
+    h.click(&at("menu-button")).press("b");
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(rings(&h), vec![h.rect_of(&item("2")).unwrap()], "gõ chữ");
+    // Theme luôn vẽ vòng.
+    let mut h = started_with(|theme| theme.controls.focus_ring_always = true);
+    h.click(&at("menu-button"));
+    assert_eq!(rings(&h), vec![h.rect_of(&item("0")).unwrap()]);
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(rings(&h), vec![h.rect_of(&item("1")).unwrap()], "theme");
 }
 
 #[test]

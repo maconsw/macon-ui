@@ -496,6 +496,9 @@ pub struct UiRuntime {
     /// Lần input gần nhất là con trỏ (chuột hay chạm), không phải bàn phím; chưa có input nào thì `false`. Quyết định
     /// `WidgetState::focus_visible` của mọi lần đổi focus ([`Self::set_focus`]).
     pointer_last: bool,
+    /// Widget đang focus nhận focus từ con trỏ và từ đó người dùng chưa tự đặt hàng hoạt động nào (phím, nhấn, rê): ở menu thì
+    /// mục đầu đang hoạt động mà chưa có dấu gì cho thấy (`dispatch::list_navigate`).
+    row_untouched: bool,
     hover: Option<WidgetId>,
     /// Modal đang mở (U-OVERLAY), theo **thứ tự cây** (thứ tự duyệt trước, không phải thứ tự mở): phần tử cuối là
     /// modal trên cùng. Dựng lại mỗi khung từ cây; chỉ `dispatch::settle_overlays` ghi.
@@ -1207,6 +1210,7 @@ impl UiRuntime {
             entry.state.focused = true;
         }
         self.focus = id;
+        self.row_untouched = self.pointer_last;
         self.show_focus_ring(!self.pointer_last);
         true
     }
@@ -1232,6 +1236,16 @@ impl UiRuntime {
             .as_ref()
             .and_then(|id| self.state(id))
             .is_some_and(|state| state.focus_visible)
+    }
+
+    /// Focus đến từ con trỏ và người dùng chưa tự đặt hàng hoạt động nào từ lúc đó.
+    pub(crate) fn row_untouched(&self) -> bool {
+        self.row_untouched
+    }
+
+    /// Người dùng vừa đặt hàng hoạt động.
+    pub(crate) fn touch_row(&mut self) {
+        self.row_untouched = false;
     }
 
     /// Ghi lại cách nhập vừa dùng: con trỏ (`true`) hay bàn phím.

@@ -1406,6 +1406,8 @@ pub(crate) struct Env<'a, Msg> {
     pub ui_timers: &'a mut UiTimers,
     /// Số dp của một "dòng" (`typography.scroll_line_height`): bước của con lăn theo dòng và của mũi tên.
     pub scroll_line: f32,
+    /// `ControlTokens::focus_ring_always` của theme.
+    pub focus_ring_always: bool,
     /// Khung đã vẽ của các thanh tab (lần vẽ cuối): nguồn duy nhất cho hit-test của thanh tab.
     pub frames: &'a TabFrames,
     /// Khung đã vẽ của các ô nhiều dòng (lần vẽ cuối): biên cuộn của con lăn trên ô.
@@ -2708,12 +2710,19 @@ pub(crate) fn frame_committed<Msg>(
 /// mới qua setter (H5) và báo cho bộ phân xử cuộn **cùng nguồn với Tab**: `ScrollIntent::KeyboardFocus(danh sách)`, nên
 /// `widgets::scroll::apply_request` đưa hàng hoạt động (`list::active_row`) vào khung ở khung kế; danh sách không tự cuộn.
 /// Trả thông điệp phát ra. Danh sách ảo đi qua cùng đường với nguồn hàng khác ([`with_rows`]).
+///
+/// Ngoại lệ: phím ↓ khi mục hoạt động của menu chưa có dấu gì ([`unseen_menu_item`]) thì đứng yên, chỉ làm vòng hiện ở nó.
 fn list_navigate<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
     key: ListKey,
 ) -> Vec<Msg> {
-    let Some(step) = with_rows(env.index, node, env.runtime, ListStep::Key(key)) else {
+    let step = if key == ListKey::Down && unseen_menu_item(env, node) {
+        ListStep::Active
+    } else {
+        ListStep::Key(key)
+    };
+    let Some(step) = with_rows(env.index, node, env.runtime, step) else {
         return Vec::new();
     };
     set_active_row(env.runtime, &node.id, Some((step.at, step.key)));
@@ -2721,6 +2730,28 @@ fn list_navigate<Msg: Clone>(
         .scroll_intent(ScrollIntent::KeyboardFocus(node.id.clone()));
     env.host.request_redraw();
     step.messages
+}
+
+/// Mục hoạt động của `node` là mục menu mà người dùng chưa thấy là đang hoạt động: menu mở bằng con trỏ nên không có vòng, chưa
+/// rê hay bấm gì, và mục không có nền chọn.
+fn unseen_menu_item<Msg: Clone>(env: &Env<'_, Msg>, node: &InputNode<Msg>) -> bool {
+    if env.focus_ring_always
+        || !env.runtime.row_untouched()
+        || !matches!(node.behavior, Behavior::List(None))
+    {
+        return false;
+    }
+    let Some(at) = env.index.position(&node.id) else {
+        return false;
+    };
+    let rows = env.index.rows(at);
+    let stored = env
+        .runtime
+        .state(&node.id)
+        .and_then(|state| state.active_item.as_ref());
+    // Chỉ mục của `Menu` có chữ đầu.
+    list::resolve_active(&rows, stored)
+        .is_some_and(|active| rows[active].initial.is_some() && !rows[active].is_selected())
 }
 
 /// Gõ `letter` khi danh sách `node` đang focus: mục hoạt động sang mục kế tiếp có nhãn bắt đầu bằng nó
@@ -2802,9 +2833,19 @@ fn with_rows<Msg: Clone>(
     run(&index.rows(index.position(&node.id)?), stored, step)
 }
 
+/// Người dùng đặt hàng hoạt động (phím, nhấn, rê): [`store_active_row`] và ghi nhận việc đó (`UiRuntime::touch_row`).
+fn set_active_row(runtime: &mut UiRuntime, id: &WidgetId, row: Option<(usize, WidgetKey)>) -> bool {
+    runtime.touch_row();
+    store_active_row(runtime, id, row)
+}
+
 /// Ghi hàng hoạt động (chỉ số, khoá) của danh sách `id`: khoá vào `WidgetState::active_item`, và chỉ số cho danh sách ảo (hàng
 /// hoạt động của nó có thể không có node). `true` nếu khoá đổi.
-fn set_active_row(runtime: &mut UiRuntime, id: &WidgetId, row: Option<(usize, WidgetKey)>) -> bool {
+fn store_active_row(
+    runtime: &mut UiRuntime,
+    id: &WidgetId,
+    row: Option<(usize, WidgetKey)>,
+) -> bool {
     let (at, key) = row.unzip();
     runtime.set_virtual_active(id, at);
     runtime.set_active_item(id, key)
@@ -2822,7 +2863,7 @@ pub(crate) fn settle_active<Msg: Clone>(index: &InputIndex<Msg>, runtime: &mut U
             continue;
         }
         let active = with_rows(index, node, runtime, ListStep::Active);
-        set_active_row(runtime, &node.id, active.map(|row| (row.at, row.key)));
+        store_active_row(runtime, &node.id, active.map(|row| (row.at, row.key)));
     }
 }
 

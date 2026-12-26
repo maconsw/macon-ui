@@ -1037,6 +1037,7 @@ macro_rules! env {
             host: &mut *$host,
             ui_timers: &mut $app.ui_timers,
             scroll_line: $app.theme.typography.scroll_line_height,
+            focus_ring_always: $app.theme.controls.focus_ring_always,
             frames: &$app.frames,
             area_frames: &$app.area_frames,
         }
