@@ -4,7 +4,7 @@ macon-ui is in beta (`0.1.0-beta.1`, not published to crates.io); its API change
 
 ## 0.1.0-beta.1 (not released yet)
 
-Built on macon-engine `v0.1.0-beta.1`, with Rust 1.96.0.
+Built on macon-engine `v0.1.0-beta.1`, with Rust 1.101.0.
 
 ### Known limits
 
@@ -86,7 +86,7 @@ The limits of each widget are in the [README](README.md#known-limits); those of 
 
 ### Changed
 
-- **The focus ring appears only when the focus comes from the keyboard** (#150). A click or a touch no longer draws it; Tab, the arrow keys, Home, End, Page Up, Page Down, or a key the widget acts on show it again. Focus set by `UiCx::focus`, and by a modal or menu that opens or closes, follows the last input. `TextInput` and `TextArea` always show it, unless `Element::focus_ring(false)` or `focus_ring_width = 0` turns it off. To draw the ring for every focused widget again, set `theme.controls.focus_ring_always = true`; this does not undo the change to menus in the next item. Golden files of screens focused with the mouse lose the ring. Tested with simulated events only.
+- **The focus ring appears only when the focus comes from the keyboard** (#150). A click or a touch no longer draws it; Tab, the arrow keys, Home, End, Page Up, Page Down, or a key the widget acts on show it again. Focus set by `UiCx::focus`, and by a modal or menu that opens or closes, follows the last input. Before any input the ring is drawn, so focus that the application sets at startup shows it until the first press of a mouse button or a touch (#159): a keyboard user must see what Enter will act on. `TextInput` and `TextArea` always show it, unless `Element::focus_ring(false)` or `focus_ring_width = 0` turns it off. To draw the ring for every focused widget again, set `theme.controls.focus_ring_always = true`; this does not undo the change to menus in the next item. Golden files of screens focused with the mouse lose the ring. Tested with simulated events only.
 - Moving the pointer onto an enabled item of an open `Menu` or `Select` makes it the active item, without a ring: Enter picks the highlighted item, and the arrow keys go on from it. After the pointer leaves the menu, the last item it was on stays the active one, with nothing to show it.
 - In a `Menu` or `Select` opened with the mouse, the first ↓ now goes to the first item instead of the second, because that item has no ring yet. ↓ still goes to the next item when the menu was opened with a key, when the active item is `selected`, when the pointer has moved over an item, or with `focus_ring_always`. Known limit: until a key is pressed or the pointer moves, nothing shows that the first item is active, and Enter picks it.
 - `Theme::controls.focus_ring_width = 0` now draws no focus ring at all; before, it counted as 2 dp. Negative and non-finite values still count as 2 dp.
