@@ -393,7 +393,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3069,
+          "line": 3074,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -930,11 +930,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2952,
+          "line": 2957,
           "methods": [
             {
               "class": "production",
-              "line": 2956,
+              "line": 2961,
               "name": "event",
               "vis": ""
             }
@@ -3577,6 +3577,11 @@
             "file": "tests/virtual_list_model.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 25
@@ -3696,7 +3701,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 4523,
+          "line": 4541,
           "name": "area_frames",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -3778,6 +3783,14 @@
           "kind": "fn",
           "line": 3803,
           "name": "ime_to_focused",
+          "path": "src/dispatch.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "fn",
+          "line": 4462,
+          "name": "init_text_values",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
         },
@@ -3936,7 +3949,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 4450,
+          "line": 4451,
           "name": "sync_text_values",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -3960,7 +3973,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 4484,
+          "line": 4502,
           "name": "text_frames",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -5575,6 +5588,11 @@
             "file": "tests/virtual_list_model.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 8
@@ -6957,6 +6975,11 @@
             "file": "tests/virtual_list_model.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 38
@@ -8327,6 +8350,11 @@
           },
           {
             "file": "tests/virtual_list_model.rs",
+            "match": "import",
+            "tests": 2
+          },
+          {
+            "file": "tests/virtual_rows.rs",
             "match": "import",
             "tests": 2
           }
@@ -9993,6 +10021,11 @@
           },
           {
             "file": "tests/virtual_list_model.rs",
+            "match": "import",
+            "tests": 2
+          },
+          {
+            "file": "tests/virtual_rows.rs",
             "match": "import",
             "tests": 2
           }
@@ -13100,6 +13133,11 @@
             "file": "tests/virtual_list_model.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 109
@@ -15657,6 +15695,11 @@
             "file": "tests/scroll_row.rs",
             "match": "import",
             "tests": 17
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 0
@@ -16129,6 +16172,11 @@
             "file": "tests/text_undo.rs",
             "match": "import",
             "tests": 20
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 11
@@ -16327,6 +16375,11 @@
             "file": "tests/text_undo.rs",
             "match": "import",
             "tests": 20
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 30
@@ -16561,6 +16614,11 @@
             "file": "tests/variable_list.rs",
             "match": "import",
             "tests": 38
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 2
           }
         ],
         "unit": 0

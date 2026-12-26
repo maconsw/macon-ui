@@ -2892,6 +2892,11 @@ where
         // Chỉ hàng của danh sách ảo có thể vừa hết đời (không canvas nào), nên chỉ mục khung trước không cần giữ cho thông
         // báo mất trạng thái như ở `rebuild`; chuỗi nhấp của một hàng thì có thể có hẹn giờ phải huỷ.
         self.cancel_retired_timers(host);
+        // Hàng vừa dựng (ở đây hay trong `build_frame`) có thể chứa ô nhập mới: ô nhận `value` ngay ở khung này, không đợi lần
+        // `view` kế tiếp, nếu không nó trống và bỏ phím đầu.
+        if scrolled.is_some() || built.tree.is_some() {
+            dispatch::init_text_values(&built.index, &mut self.runtime);
+        }
         self.index = built.index;
         // Layout lại áp đầu vào **hiện tại** (viewport, tỉ lệ, bản đo) trên cây đã dựng: có thể khác layout trước nếu lần
         // dựng lại trước đó bị từ chối (`view` hỏng) sau một `Resized` hay đổi font.

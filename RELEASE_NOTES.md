@@ -148,6 +148,7 @@ The limits of each widget are in the [README](README.md#known-limits); those of 
 
 ### Fixed
 
+- A `TextInput` or `TextArea` in a row of a `VirtualList` or `Table` that the wheel or the scroll bar brings into view now shows its value at once and takes the first key. Before, it stayed empty and dropped what was typed until the application ran `view` again.
 - `TextArea` keeps the tabs of its value and shows them.
 - `TextArea` no longer cuts a value from the application that is longer than `max_bytes`; the limit only stops typing, pasting and IME commits from making the text longer.
 - The library compiles for `wasm32-unknown-unknown` again: `testing::{FakeHost, Harness}` use `macon_ui::engine::time::Instant` (`std::time::Instant` on native targets, so nothing changes there). Only type-checked; not run in a browser.

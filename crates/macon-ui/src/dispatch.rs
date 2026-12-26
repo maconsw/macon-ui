@@ -407,7 +407,7 @@ use crate::layouts::split::SplitFrame;
 use crate::layouts::{LayoutTree, ScrollInfo};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
-use crate::text_edit::Preedit;
+use crate::text_edit::{Preedit, TextEditState};
 use crate::themes::Theme;
 use crate::widget_state::canvas::{ClickStep, ClickTimers, CountOn, Life};
 use crate::widget_state::scroll::{EndState, ScrollIntent};
@@ -4445,36 +4445,54 @@ fn text_event(event: &PlatformEvent, modifiers: Modifiers) -> Option<TextEvent> 
 
 /// Đồng bộ `value` (và `max_len`) của mọi ô nhập trong chỉ mục vừa dựng vào state soạn thảo của runtime (`set_edit`):
 /// ô mới (hay vừa bị đặt lại) nhận state mới, con trỏ ở cuối; ô cũ giữ con trỏ, vùng chọn và preedit, chuỗi trùng thì
-/// không đổi gì (`TextInput::synced`). Chỉ gọi khi `view` vừa được dựng lại (`UiApp::rebuild`). O(số node + tổng độ dài
+/// không đổi gì (`TextInput::synced`). Chỉ gọi khi `view` vừa được dựng lại (`UiApp::rebuild`); khung chỉ layout lại dùng
+/// [`init_text_values`]. O(số node + tổng độ dài
 /// chuỗi của các ô).
 pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
     for node in &index.nodes {
-        match &node.behavior {
-            Behavior::TextInput { spec, .. } => {
-                let current = runtime.state(&node.id).and_then(|s| s.edit.clone());
-                runtime.set_edit(&node.id, Some(spec.synced(current)));
-            }
-            Behavior::TextArea { spec, .. } => {
-                let current = runtime.state(&node.id).and_then(|s| s.edit.clone());
-                runtime.set_edit(&node.id, Some(spec.synced(current)));
-            }
-            Behavior::Inert
-            | Behavior::Button { .. }
-            | Behavior::Checkbox { .. }
-            | Behavior::Slider(_)
-            | Behavior::RichText
-            | Behavior::RadioGroup(_)
-            | Behavior::Radio
-            | Behavior::Modal { .. }
-            | Behavior::Canvas(_)
-            | Behavior::Scroll(_)
-            | Behavior::SplitPane(_)
-            | Behavior::Dock(_)
-            | Behavior::Splitter(_)
-            | Behavior::TabBar(_)
-            | Behavior::List(_)
-            | Behavior::ListEntry(_) => {}
+        let current = || runtime.state(&node.id).and_then(|s| s.edit.clone());
+        if let Some(edit) = synced_text(&node.behavior, current) {
+            runtime.set_edit(&node.id, Some(edit));
         }
+    }
+}
+
+/// Như [`sync_text_values`] nhưng chỉ cho ô **chưa có** state soạn thảo: ô trong hàng ảo vừa dựng ở một khung không gọi `view`
+/// (`UiApp::relayout`). Ô đã có state thì giữ nguyên: cây của khung đó có thể cũ hơn chữ đang có trong ô.
+pub(crate) fn init_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
+    for node in &index.nodes {
+        if runtime.state(&node.id).is_some_and(|s| s.edit.is_none())
+            && let Some(edit) = synced_text(&node.behavior, || None)
+        {
+            runtime.set_edit(&node.id, Some(edit));
+        }
+    }
+}
+
+/// State soạn thảo của ô nhập có hành vi `behavior` sau khi nhận `value` của cây; `None` nếu không phải ô nhập.
+fn synced_text<Msg>(
+    behavior: &Behavior<Msg>,
+    current: impl FnOnce() -> Option<TextEditState>,
+) -> Option<TextEditState> {
+    match behavior {
+        Behavior::TextInput { spec, .. } => Some(spec.synced(current())),
+        Behavior::TextArea { spec, .. } => Some(spec.synced(current())),
+        Behavior::Inert
+        | Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
+        | Behavior::Slider(_)
+        | Behavior::RichText
+        | Behavior::RadioGroup(_)
+        | Behavior::Radio
+        | Behavior::Modal { .. }
+        | Behavior::Canvas(_)
+        | Behavior::Scroll(_)
+        | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
+        | Behavior::Splitter(_)
+        | Behavior::TabBar(_)
+        | Behavior::List(_)
+        | Behavior::ListEntry(_) => None,
     }
 }
 
