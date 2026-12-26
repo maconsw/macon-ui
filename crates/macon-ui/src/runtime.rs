@@ -1109,10 +1109,6 @@ impl UiRuntime {
 
     /// Khoá segment của vai trò `role` của đời `node` (băm của `WidgetId` tính một lần lúc cấp đời, trộn với vai trò);
     /// `None` nếu đời đã kết thúc.
-    #[allow(
-        dead_code,
-        reason = "khoá segment chưa có nơi dùng: macon-ui chưa phát Primitive::Segment vào DisplayList"
-    )]
     pub(crate) fn segment_key(&self, node: NodeId, role: SegmentRole) -> Option<u64> {
         self.nodes
             .get(node)

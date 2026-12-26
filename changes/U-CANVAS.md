@@ -59,7 +59,7 @@ Không đổi chữ ký công khai nào; `keyboard.rs` không bị đụng. Chi 
 - Sau mỗi `paint` thành công, mục của id không còn là canvas trong layout bị bỏ (không rò bộ nhớ). Canvas bị clip hết khỏi
   khung vẫn giữ mục (nó vẫn có trong layout).
 - Bản gốc của painter được **chuyển** (không clone) vào `ClipGroup`; một bản clone được giữ trong bộ nhớ đệm mỗi khi painter
-  chạy, và khung trúng clone bản đó vào danh sách đầu ra. Bỏ clone khi có `Arc<DisplayList>` (U-P1).
+  chạy, và khung trúng clone bản đó vào danh sách đầu ra. Đã bỏ clone này (ui#168), xem mục "Lệnh vẽ dùng chung `Arc`" ở cuối tệp.
 
 ## Vòng đời canvas (THIẾT KẾ LẠI sau Codex canvas-r3)
 
@@ -574,7 +574,7 @@ ba lượt chạy, canvas trả 12.000 primitive (6.000 rect + 6.000 chữ một
 Đọc: phần canvas thêm vào `paint()` khoảng 0,74 đến 0,80 ms cho 12k primitive, gần như hoàn toàn là **một lần clone** danh sách (ở khung
 trượt: clone để giữ trong bộ nhớ đệm; ở khung trúng: clone từ bộ nhớ đệm ra danh sách đầu ra). `ClipGroup::new` và việc chuyển vào `Painter` không đáng kể.
 Khung đứng yên vì thế tốn khoảng 0,74 ms thay vì chạy lại painter (khoảng 0,7 ms cho painter giả này; painter thật của app nặng hơn). Bỏ clone
-khi có `Arc<DisplayList>` (U-P1).
+khi có `Arc<DisplayList>` (U-P1): đã làm ở ui#168, xem mục "Lệnh vẽ dùng chung `Arc`" ở cuối tệp; bảng trên là số **trước** đó.
 
 Chưa đo: chi phí khi canvas nằm trong cây lớn; bộ nhớ của mục bộ nhớ đệm (một danh sách 12k primitive cho mỗi canvas, chưa tính vào ngân sách bộ nhớ dùng chung của ADR 0017 mục C).
 
@@ -593,3 +593,19 @@ Sau thiết kế lại canvas-r3 (cùng chuỗi lệnh, `cargo test ... -- --ski
 
 Sau canvas-r6 (cùng chuỗi lệnh, `cargo test ... -- --skip offscreen_`): `REMOTE_EXIT=0`, mọi `test result` là `ok` (lib 271 test
 + 3 bị bỏ qua; `canvas` 48 test + 1 bench bị bỏ qua; `canvas_gate` 3 test; `canvas_model` 10 test, khoảng 17 s).
+
+## Lệnh vẽ dùng chung `Arc` (ui#168)
+
+Trước đây mỗi khung vẽ chép cả danh sách của painter một lần: khung trượt chép để cất, khung trúng chép ra. Nay bộ nhớ đệm và đầu ra
+giữ cùng một `Arc<DisplayList>`: `ClipGroup` của canvas chứa đúng một `Primitive::Segment` trỏ tới nó, ở cả hai loại khung.
+
+- **Khoá segment**: `UiRuntime::segment_key` (băm `WidgetId`, vai trò `Node`), ổn định qua các khung, mỗi canvas một khoá. Trùng
+  khoá (cỡ 2^-64 mỗi cặp) không sai hình: engine tính khung đó là đổi toàn bộ, như khi không có segment. Segment mà painter tự phát nay
+  nằm trong một mức riêng, nên khoá của app không đụng khoá của macon-ui hay của canvas khác.
+- **Mã duyệt danh sách vẽ**: lệnh của painter sâu thêm một tầng. `testing::{audit_text_sizes, dump_display_list}` và `styles::audit_text_contrast` đi
+  xuyên segment (`iter_flat`), nên kết quả và golden không đổi. App tự duyệt danh sách phải dùng `iter_flat` trên nội dung nhóm clip.
+- **Độ sâu**: segment tính vào `MAX_SEGMENT_DEPTH` (64) của engine, không vào `MAX_CLIP_DEPTH` (16).
+- Test: `the_painted_commands_are_never_copied` (đỏ trên mã cũ), `every_canvas_has_its_own_stable_segment_key`,
+  `the_audits_and_the_dump_see_what_the_painter_drew` (`tests/canvas.rs`).
+
+Chưa đo: thời gian khung sau khi đổi, và chi phí ghi damage theo segment của engine ở khung mà painter chạy.

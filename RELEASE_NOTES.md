@@ -146,6 +146,7 @@ The limits of each widget are in the [README](README.md#known-limits); those of 
   - A glyph built from too many nested components (a broken or hostile font), or from a `VARC` table, is left blank and counted in `Diagnostics::glyphs_unsupported`; the nested ones could freeze the application before. Nested subroutines of CFF fonts (usually `.otf`) are not limited yet: load fonts from trusted sources only.
   - On the web (experimental), a wheel event carries the pointer position of the browser event itself, not the last known one.
 - Scrolling a `VirtualList` or `Table` to rows that are not built yet no longer copies the element tree of the whole window; only the rows of the list are replaced. The frame still lays out the whole window. The gain was not measured.
+- A `Canvas` no longer copies its display list on every painted frame: the output shares the list kept from the last painter run. In the output list the primitives of the painter are now inside a `Primitive::Segment` in the clip group of the canvas, so code that walks a display list must use `DisplayList::iter_flat` on the content of the group to see them. `testing::{dump_display_list, audit_text_sizes}` and `styles::audit_text_contrast` do, and now also look into the segments an application draws itself. The gain was not measured.
 
 ### Fixed
 

@@ -76,7 +76,7 @@ fn face_suffix(weight: Option<FontWeight>, style: Option<FontStyle>) -> String {
 
 fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
     let pad = "  ".repeat(depth);
-    for primitive in list.iter() {
+    for primitive in list.iter_flat() {
         match primitive {
             Primitive::Rect(r) => {
                 let border = r.border.map_or_else(
@@ -176,7 +176,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 }
 
 /// Experimental: Dump a `DisplayList` to deterministic text, one primitive per line (ending with `\n`), with the
-/// content of `clip`/`viewport` indented by 2 spaces.
+/// content of `clip`/`viewport` indented by 2 spaces. A segment (`Primitive::Segment`) prints nothing of its own: its
+/// content is printed in its place, as it is drawn.
 ///
 /// Numbers are printed with 2 decimals, colors as `#RRGGBBAA` (a color with a NaN channel prints `nan`), text with
 /// `{:?}`. Each text span prints one more line indented by 2 spaces right below the `text` line:

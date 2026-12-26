@@ -153,7 +153,7 @@ Lệnh: `cargo test --release --locked -p macon-ui --test bench_rebuild -- --ign
 - `InputIndex::build` vẫn tự phân giải id lần nữa (`resolve_elements`), như trước; layout thì đã dùng lại id của bước kiểm.
 - `NodeId` chưa có người dùng ngoài runtime (chưa có cache layout/paint theo nút: U-L1, U-P1). Canvas vẫn giữ trạng thái theo
   `WidgetId` + thế hệ đời `u64` như trước.
-- Khoá segment chưa nối vào `DisplayList`. Engine đang ghim đã có `Primitive::Segment` và `SegmentKey`; khi nối phải xử lý khoá trùng
+- (Đã nối cho canvas ở ui#168, xem U-CANVAS.md; phần còn lại của câu này là lúc viết U-R1.) Khoá segment chưa nối vào `DisplayList`. Engine đang ghim đã có `Primitive::Segment` và `SegmentKey`; khi nối phải xử lý khoá trùng
   (cùng một mức thì engine vẽ toàn khung và đếm ở `FrameStats::duplicate_segment_keys`).
 - `node_allocs` đếm `NodeId`, không đếm cấp phát heap; cấp phát heap thật đo ở [U-ALLOC](U-ALLOC.md).
 - Số đo còn nợ của WP này theo dõi ở ui#41.
