@@ -744,7 +744,8 @@ impl<Msg> Element<Msg> {
     /// # Focus ring
     /// The ring is drawn when the focus comes from the keyboard, not after a mouse click or a touch:
     /// - focus that moves (Tab, a click, [`UiCx::focus`](crate::app::UiCx::focus), a modal or menu that opens or closes)
-    ///   shows the ring if the last input was a key press, and before any input;
+    ///   shows the ring if the last input was a key press, and before any input (focus set at startup keeps its ring until
+    ///   the first press of a mouse button or a touch);
     /// - pressing a mouse button hides it; Tab, the arrow keys, Home, End, PageUp and PageDown, and any key the widget
     ///   itself acts on, show it again. Typing, shortcuts, Escape, modifier keys, and keys kept by
     ///   [`key_capture`](Self::key_capture) do not;
