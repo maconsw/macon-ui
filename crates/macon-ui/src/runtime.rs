@@ -34,7 +34,7 @@ use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, cla
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
-use crate::widget_state::scroll::{EndState, PendingScroll, ScrollIntent};
+use crate::widget_state::scroll::{EndState, Hold, PendingScroll, ScrollIntent};
 use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use std::collections::HashSet;
 use std::fmt;
@@ -513,6 +513,8 @@ pub struct UiRuntime {
     scroll_pending: PendingScroll,
     /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
     relayout: bool,
+    /// Chỗ phải giữ yên của từng vùng cuộn, cho các lượt layout của khung đang dựng; rỗng giữa hai khung.
+    holds: Vec<(WidgetId, Hold)>,
     /// Phần theo đời của các danh sách ảo đang sống (hàng nào có node, chỉ số hàng hoạt động). Mục chết cùng đời node.
     virtuals: std::collections::HashMap<WidgetId, VirtualState>,
     /// Chữ mà IME đang soạn dở lúc ô mất focus hay bị gỡ, theo thứ tự, chờ `UiApp` chốt ([`Self::take_interrupted`]).
@@ -1496,15 +1498,37 @@ impl UiRuntime {
         self.virtuals.get(id)
     }
 
-    /// Ghi các hàng `rows` mà lần áp vừa rồi đã cấp node cho danh sách ảo `id`, trên lưới `grid`. Giữ chỉ số hàng hoạt động.
+    /// Chỗ vùng cuộn `id` phải giữ yên trong khung đang dựng.
+    pub(crate) fn hold(&self, id: &WidgetId) -> Option<&Hold> {
+        self.holds
+            .iter()
+            .find_map(|(of, hold)| (of == id).then_some(hold))
+    }
+
+    /// Đặt chỗ phải giữ yên cho các lượt layout sau của khung đang dựng; mỗi vùng cuộn lấy mục đầu tiên của nó.
+    pub(crate) fn set_holds(&mut self, holds: Vec<(WidgetId, Hold)>) {
+        self.holds = holds;
+    }
+
+    /// Ghi lưới của danh sách ảo `id` với chiều cao hàng mà lượt layout vừa rồi đo được.
+    pub(crate) fn set_row_grid(&mut self, id: &WidgetId, grid: &RowGrid) {
+        if let Some(state) = self.virtuals.get_mut(id) {
+            state.grid = grid.clone();
+        }
+    }
+
+    /// Ghi các hàng `rows` mà lần áp vừa rồi đã cấp node cho danh sách ảo `id`, trên lưới `grid`. Chỉ số hàng hoạt động dời theo
+    /// `shift` (hàng `i` cũ nay là hàng `i + shift`); nó vẫn được kiểm bằng khoá (`VirtualState::active`).
     pub(crate) fn materialized(
         &mut self,
         id: &WidgetId,
         rows: std::ops::Range<usize>,
         grid: RowGrid,
+        shift: isize,
     ) {
         debug_assert!(self.index.contains_key(id), "danh sách ảo chưa áp: {id}");
         let active = self.virtuals.get(id).and_then(|state| state.active);
+        let active = active.and_then(|at| at.checked_add_signed(shift));
         self.virtuals
             .insert(id.clone(), VirtualState { rows, grid, active });
     }
@@ -1581,16 +1605,17 @@ mod tests {
         let grid = RowGrid {
             height: 28.0,
             total: 100,
+            table: None,
         };
         let mut rt = UiRuntime::new();
         rt.reconcile(&list()).unwrap();
         assert_eq!(rt.virtual_state(&id), None, "chưa vật chất hoá");
-        rt.materialized(&id, 5..20, grid);
+        rt.materialized(&id, 5..20, grid.clone(), 0);
         rt.set_virtual_active(&id, Some(7));
         rt.reconcile(&list()).unwrap();
         let state = rt.virtual_state(&id).expect("giữ đời thì giữ");
         assert_eq!((state.rows.clone(), state.active), (5..20, Some(7)));
-        rt.materialized(&id, 6..21, grid);
+        rt.materialized(&id, 6..21, grid.clone(), 0);
         let state = rt.virtual_state(&id).expect("còn");
         assert_eq!((state.rows.clone(), state.active), (6..21, Some(7)));
         // Đặt lại: cùng id, loại khác.
@@ -1599,7 +1624,7 @@ mod tests {
         assert_eq!(rt.virtual_state(&id), None, "đổi loại");
         rt.reconcile(&list()).unwrap();
         assert_eq!(rt.virtual_state(&id), None, "đời mới bắt đầu rỗng");
-        rt.materialized(&id, 5..20, grid);
+        rt.materialized(&id, 5..20, grid, 0);
         rt.reconcile(&El::column(vec![])).unwrap();
         assert_eq!(rt.virtual_state(&id), None, "bị gỡ");
     }

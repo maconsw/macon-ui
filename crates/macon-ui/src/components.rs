@@ -666,7 +666,10 @@ impl<Msg> Element<Msg> {
     ///
     /// - The area starts at the end, and stays there when the content grows or shrinks or the area changes size.
     /// - It stops as soon as the user scrolls back, by any distance: wheel, touchpad, scroll bar or keys. The content they
-    ///   are reading then does not move when more is added after it. Content added or resized **before** it still moves it.
+    ///   are reading then does not move when more is added after it.
+    /// - In a `scroll_view` it does not move either when content is added, removed or resized **before** it, such as older
+    ///   messages. This needs keys: the first visible widget with a key, or row of a virtual list, keeps its place. In a
+    ///   `scroll_row` such a change still moves it.
     /// - It resumes when the user returns to the end, when everything fits, or on
     ///   [`UiCx::scroll_to_end`](crate::app::UiCx::scroll_to_end).
     /// - Scrolling back to show a widget (Tab, `UiCx::focus`, `UiCx::scroll_into_view`, typing in a text input) stops it

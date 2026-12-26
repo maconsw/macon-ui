@@ -14,7 +14,7 @@
 //!   `clip`) is therefore already **on-screen** geometry: hit-test, painting and clipping use it directly, with no
 //!   other coordinate transform.
 //! - **Sources of change:** the wheel (`dispatch::scroll`), keys when the `ScrollView` has focus, scrollbar drag
-//!   (capture), and `UiCx::scroll_into_view` / keyboard focus (requests performed in `apply_request`). Each change
+//!   (capture), and `UiCx::scroll_into_view` / keyboard focus (requests performed in `reveal`). Each change
 //!   only asks for one **relayout** frame (no `view` rebuild: `UiRuntime::needs_relayout`). Every source reports
 //!   through **one** arbiter, `ScrollIntent::arbitrate` (table in the section "Arbitration" below).
 //!
@@ -88,6 +88,21 @@
 //! All regions keep this state, so turning `follow_end` on does not move a reader. `Element::on_end_change` compares it
 //! after each frame with the value reported last (`dispatch::end_changes`).
 //!
+//! # Keeping the reading position (#158)
+//!
+//! Content above the visible part can change height: older messages arrive, a row that was only estimated is measured. A
+//! `Hold` names what must stay where it is: a widget or a row, and its distance from the top of the area. It lives for one
+//! frame. It is taken from the previous layout and the offset the runtime holds, so a scroll in the same frame counts;
+//! `layout` then derives the offset from the new place of the target, in the same pass, and `sync_offsets` writes it back.
+//!
+//! - **Which areas:** the area around a virtual list with measured rows, always; any other `ScrollView` only when it has
+//!   `Element::follow_end` and has left its end. An area that follows its end stays at the end instead.
+//! - **What is held:** the first visible row of a virtual list, found again by key; otherwise the first visible widget with
+//!   a key. If it is gone, the next visible one.
+//! - **At the very top** the area stays at the top unless something was added or removed before the held widget.
+//! - A request to show a widget moves the area first; what is visible after that is held, or the active row it asked for.
+//! - The offset stays within `[0, max_offset]`, so near the ends the content can still move.
+//!
 //! # Painting
 //!
 //! - **Scrollbar** (ADR 0017 H4: a paint layer outside tree order): the thumb is `controls.scrollbar_width` (6 dp)
@@ -97,15 +112,18 @@
 //!   pressed (dragged).
 //!   Its paint inputs: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
+use crate::components::ElementKind;
 use crate::components::kinds::split::SplitAxis;
+use crate::components::kinds::virtual_list::VIRTUAL_TAG;
 use crate::engine::display_list::RectPrimitive;
 use crate::engine::geometry::{Point, Rect, Size};
-use crate::id::WidgetId;
+use crate::id::{Segment, WidgetId};
 use crate::layout_types::intersect;
 use crate::layouts::{LayoutNode, LayoutTree, ScrollInfo, effective_offset};
 use crate::painter::{Painter, focus_ring_box};
-use crate::runtime::UiRuntime;
+use crate::runtime::{ResolvedTree, UiRuntime, elements};
 use crate::themes::Theme;
+use crate::widget_state::scroll::Hold;
 use crate::widgets::list;
 
 /// Vẽ con trượt của `node` (không vẽ gì khi `node` không cuộn được). Gọi sau khi đã vẽ mọi hậu duệ của `node`, với
@@ -133,8 +151,8 @@ pub(crate) fn paint_scrollbar(
 /// Ghi độ lệch đã kẹp của layout về runtime: `scroll_offset` lỗi thời (nội dung co lại, đổi cỡ) hoặc không hợp lệ
 /// (NaN) được đưa về khoảng `[0, max_offset]`. Chỉ ghi khi **phải kẹp**, không ghi giá trị đã snap: chuyển động
 /// nhỏ hơn một pixel vật lý (touchpad) phải được cộng dồn chứ không bị làm tròn mất. Vùng đang bám cuối thì ghi độ lệch của
-/// cuối. Vị trí so với cuối (`WidgetState::end`) được cập nhật theo nội dung mới.
-pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
+/// cuối, vùng mà layout vừa dời để giữ chỗ đang đọc ([`Hold`]) thì ghi độ lệch mới.
+pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree, scale: f32) {
     for node in layout.nodes() {
         let Some(scroll) = node.scroll else {
             continue;
@@ -142,8 +160,13 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
         let Some(stored) = runtime.scroll_offset(&node.id) else {
             continue;
         };
-        let clamped = if scroll.follows {
+        let held = runtime.hold(&node.id);
+        let clamped = if scroll.follows || held == Some(&Hold::End) {
             scroll.max_offset
+        } else if held.is_some()
+            && effective_offset(stored, scroll.max_offset, scale) != scroll.offset
+        {
+            scroll.offset
         } else if stored.is_nan() {
             0.0
         } else {
@@ -152,13 +175,137 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
         if stored != clamped {
             runtime.set_scroll_offset(&node.id, clamped);
         }
-        let end = runtime.end(&node.id).settled(clamped, scroll.max_offset);
-        runtime.set_end(&node.id, end);
     }
 }
 
+/// Cập nhật vị trí so với cuối (`WidgetState::end`) của mọi vùng cuộn theo `layout`, sau [`sync_offsets`]. Khung còn đo tiếp chiều
+/// cao hàng thì chờ lượt layout cuối: ở lượt giữa, cuối nội dung chỉ là ước lượng.
+pub(crate) fn settle_ends(runtime: &mut UiRuntime, layout: &LayoutTree) {
+    for node in layout.nodes() {
+        if let (Some(scroll), Some(offset)) = (node.scroll, runtime.scroll_offset(&node.id)) {
+            let end = runtime.end(&node.id).settled(offset, scroll.max_offset);
+            runtime.set_end(&node.id, end);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Giữ chỗ đang đọc
+// ---------------------------------------------------------------------------------------------
+
+/// Nội dung của vùng cuộn dọc `area` sẽ dời xuống bao nhiêu so với `layout` khi layout lại với độ lệch **hiện có** trong
+/// runtime (chưa snap). Độ lệch vô cực (`scroll_to_end`) thì tính tới cuối.
+pub(crate) fn pending_shift(runtime: &UiRuntime, area: &LayoutNode) -> f64 {
+    area.scroll.map_or(0.0, |scroll| {
+        let stored = runtime.scroll_offset(&area.id).unwrap_or(0.0);
+        let stored = if stored.is_nan() { 0.0 } else { stored };
+        f64::from(scroll.offset) - f64::from(stored.clamp(0.0, scroll.max_offset))
+    })
+}
+
+/// Các `ScrollView` của `tree` có `Element::follow_end` mà người đọc đã rời cuối: chỗ đang đọc trong chúng được giữ yên.
+pub(crate) fn reading_areas<'t, Msg>(
+    tree: &'t ResolvedTree<'_, Msg>,
+    runtime: &UiRuntime,
+) -> Vec<&'t WidgetId> {
+    let widgets = tree.widgets().iter().zip(elements(tree.root()));
+    let areas = widgets.filter(|(_, element)| {
+        matches!(element.kind(), ElementKind::ScrollView) && element.layout_props().follow_end
+    });
+    let away = areas.filter(|(widget, _)| runtime.end(&widget.id).away);
+    away.map(|(widget, _)| &widget.id).collect()
+}
+
+/// Thêm vào `holds` chỗ đang đọc của các vùng `areas` ([`reading_areas`]) chưa có mục: widget **có khoá** đầu tiên thấy được ở
+/// khung trước (`layout`) mà cây mới `tree` còn. Danh sách ảo tự thêm mục của nó (`virtual_list::predict`).
+pub(crate) fn hold_content<Msg>(
+    tree: &ResolvedTree<'_, Msg>,
+    areas: &[WidgetId],
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    scale: f32,
+    holds: &mut Vec<(WidgetId, Hold)>,
+) {
+    for area in areas {
+        if holds.iter().any(|(held, _)| held == area) {
+            continue;
+        }
+        let Some(from) = layout.position(area) else {
+            continue;
+        };
+        let node = &layout.nodes()[from];
+        let shift = pending_shift(runtime, node);
+        let top = f64::from(node.content.origin.y);
+        // Thấy hay không thì tính theo độ lệch đã snap, như khi vẽ.
+        let drawn = node.scroll.map_or(0.0, |scroll| {
+            let stored = runtime.scroll_offset(area).unwrap_or(0.0);
+            f64::from(scroll.offset - effective_offset(stored, scroll.max_offset, scale))
+        });
+        let place = |id: &WidgetId| tree.widgets().iter().position(|widget| widget.id == *id);
+        let found = readable(layout, from, drawn)
+            .into_iter()
+            .find_map(|at| Some((at, place(&layout.nodes()[at].id)?)));
+        let Some((at, now)) = found else {
+            continue;
+        };
+        // Đứng ở đầu mà phía trên không thêm bớt gì (chỉ đổi chiều cao): vẫn ở đầu.
+        let at_top = runtime.scroll_offset(area) == Some(0.0);
+        if at_top && place(area).is_some_and(|area| now - area == at - from) {
+            continue;
+        }
+        let target = &layout.nodes()[at];
+        let hold = Hold::At {
+            target: target.id.clone(),
+            row: None,
+            y: f64::from(target.rect.origin.y) + shift - top,
+            tail: true,
+        };
+        holds.push((area.clone(), hold));
+    }
+}
+
+/// Các widget có khoá thấy được trong vùng cuộn ở chỉ số `area`, khi nội dung của nó dời xuống `shift`: widget nằm trong một widget
+/// chỉ thấy một phần đứng trước nó, ngoài ra theo thứ tự cây. Không vào vùng cuộn con, lớp phủ và hàng của danh sách ảo: chỗ của
+/// chúng không theo riêng nội dung của vùng này.
+fn readable(layout: &LayoutTree, area: usize, shift: f64) -> Vec<usize> {
+    let nodes = layout.nodes();
+    let view = nodes[area].content;
+    let (top, bottom) = (
+        f64::from(view.origin.y),
+        f64::from(view.origin.y + view.size.height),
+    );
+    let mut out = Vec::new();
+    // Widget thấy một phần, có khoá, còn chờ con cháu của nó.
+    let mut open: Vec<usize> = Vec::new();
+    let mut at = area + 1;
+    while let Some(node) = nodes.get(at).filter(|node| node.depth > nodes[area].depth) {
+        let from = f64::from(node.rect.origin.y) + shift;
+        let to = from + f64::from(node.rect.size.height);
+        while open
+            .last()
+            .is_some_and(|&last| nodes[last].depth >= node.depth)
+        {
+            out.extend(open.pop());
+        }
+        let layer = matches!(node.tag, "modal" | "popup");
+        let shown = !layer && from < bottom && to > top && from < to;
+        if shown && matches!(node.id.path().last(), Some(Segment::Keyed(_))) {
+            open.push(at);
+        }
+        let inside = shown && (from < top || to > bottom);
+        if inside && node.scroll.is_none() && node.tag != VIRTUAL_TAG {
+            at += 1;
+        } else {
+            let rest = nodes[at + 1..].iter();
+            at += 1 + rest.take_while(|next| next.depth > node.depth).count();
+        }
+    }
+    out.extend(open.into_iter().rev());
+    out
+}
+
 /// Trả độ lệch trong runtime về độ lệch của `layout` cho mọi `ScrollView` mà layout lại sẽ cho độ lệch khác: khung bỏ các độ
-/// lệch mà [`apply_request`] vừa ghi. Chuyển động nhỏ hơn một pixel vật lý đang cộng dồn (xem [`sync_offsets`]) được giữ.
+/// lệch mà [`reveal`] vừa ghi. Chuyển động nhỏ hơn một pixel vật lý đang cộng dồn (xem [`sync_offsets`]) được giữ.
 pub(crate) fn restore_offsets(runtime: &mut UiRuntime, layout: &LayoutTree, scale: f32) {
     for node in layout.nodes() {
         let (Some(scroll), Some(stored)) = (node.scroll, runtime.scroll_offset(&node.id)) else {
@@ -255,7 +402,7 @@ fn ancestors(nodes: &[LayoutNode], parent: Option<usize>) -> impl Iterator<Item 
 }
 
 /// Mỗi `ScrollView` trong các tổ tiên của đích, bắt đầu từ cha `parent` của nó (từ trong ra ngoài), phải cuộn thêm bao nhiêu
-/// để `goal` nằm trong cửa sổ `viewport`. Phép tính chung của [`apply_request`], [`reveal_caret`] và [`can_reveal`]. Hai lượt:
+/// để `goal` nằm trong cửa sổ `viewport`. Phép tính chung của [`reveal`], [`reveal_caret`] và [`can_reveal`]. Hai lượt:
 ///
 /// 1. từ trong ra ngoài, đưa đích vào `rect` của từng `ScrollView`: các vùng ngoài cuộn tới chỗ của đích;
 /// 2. từ ngoài vào trong, đưa đích vào phần **còn thấy** của từng `ScrollView` (cắt theo cửa sổ và mọi tổ tiên cắt con, ở độ
@@ -331,7 +478,7 @@ fn shown_after(
 }
 
 /// Cuộn các `ScrollView` tổ tiên thì nút `index` có hiện ra (một phần) trong cửa sổ `viewport` không (ui#86): thử đúng phép
-/// tính của [`apply_request`] ([`solve`]) trên `rect` của nút, cắt theo mọi tổ tiên cắt con. `false` khi nút không có diện
+/// tính của [`reveal`] ([`solve`]) trên `rect` của nút, cắt theo mọi tổ tiên cắt con. `false` khi nút không có diện
 /// tích, không có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn không chữa được. Không đổi gì.
 pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> bool {
     let rect = nodes[index].rect;
@@ -422,10 +569,10 @@ pub(crate) fn reveal_caret(
     scroll_to_goal(runtime, layout, node, &goal)
 }
 
-/// Thực hiện yêu cầu "cuộn vào tầm nhìn" đang chờ (nếu có) trên `layout` của khung vừa tính: mỗi `ScrollView` tổ
+/// Đưa `target` (đích của yêu cầu "cuộn vào tầm nhìn", `UiRuntime::take_scroll_request`) vào tầm nhìn trên `layout`: mỗi `ScrollView` tổ
 /// tiên của đích cuộn **ít nhất có thể** để hộp của đích nằm trong phần thấy được của nó ([`solve`]; đích cao hơn vùng nhìn
 /// thì căn đỉnh), kẹp vào `[0, max_offset]`. Trả `true` nếu có độ lệch nào đổi (layout phải tính lại). Đích không có
-/// trong `layout` thì yêu cầu bị bỏ; yêu cầu do focus sinh ra mà đích đã mất focus cũng bị bỏ (`UiRuntime::take_scroll_request`).
+/// trong `layout` thì không làm gì. Khung còn đo chiều cao hàng thì gọi lại sau mỗi lượt: chỗ và cỡ của đích có thể mới chỉ là ước lượng.
 ///
 /// "Hộp của đích" là hộp **sẽ được vẽ**: đích đang giữ focus (mọi yêu cầu do focus, và `scroll_into_view` tới widget
 /// đang focus) thì là hộp vòng focus (`painter::focus_ring_box`: `rect` nới bằng độ dày vòng, snap), vì vòng được vẽ dưới
@@ -436,19 +583,17 @@ pub(crate) fn reveal_caret(
 /// (`list::active_row`, hộp `list::ring_box`: chính `rect` của hàng, vì vòng của danh sách vẽ bên trong hàng), cùng hàm với
 /// vòng đã vẽ; danh sách không tự cuộn, dời mục hoạt động chỉ báo `ScrollIntent::KeyboardFocus(danh sách)`. Danh sách chưa có
 /// hàng hoạt động (rỗng) thì dùng hộp vòng focus của chính node.
-pub(crate) fn apply_request(
+pub(crate) fn reveal(
     runtime: &mut UiRuntime,
     layout: &LayoutTree,
+    target: &WidgetId,
     theme: &Theme,
     scale: f32,
 ) -> bool {
-    let Some(target) = runtime.take_scroll_request() else {
+    let Some(node) = layout.get(target) else {
         return false;
     };
-    let Some(node) = layout.get(&target) else {
-        return false;
-    };
-    let rect = if runtime.focused() == Some(&target) {
+    let rect = if runtime.focused() == Some(target) {
         // Danh sách: hộp là hàng hoạt động (cùng hàm với vòng focus đã vẽ, `list::active_row`/`ring_box`), không phải cả
         // danh sách (cao hàng nghìn dp).
         match list::active_row(layout, node, runtime, scale) {

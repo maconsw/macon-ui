@@ -205,7 +205,7 @@ pub(crate) fn focus_ring_width(theme: &Theme) -> f32 {
 
 /// Hộp mà vòng focus của widget có `rect` chiếm khi vẽ: `rect` nới ra mỗi phía đúng độ dày vòng, hai cạnh snap vào pixel
 /// vật lý. Định nghĩa duy nhất, dùng cho cả vẽ ([`paint`](crate::paint::paint)) và cuộn widget đang focus vào tầm nhìn
-/// (`widgets::scroll::apply_request`), để cuộn đưa **cả vòng** vào trong clip chứ không chỉ `rect` (Codex u7-r4 #3).
+/// (`widgets::scroll::reveal`), để cuộn đưa **cả vòng** vào trong clip chứ không chỉ `rect` (Codex u7-r4 #3).
 pub(crate) fn focus_ring_box(rect: Rect, theme: &Theme, scale: f32) -> Rect {
     let width = focus_ring_width(theme);
     let x1 = snap_to_pixel(rect.origin.x - width, scale);

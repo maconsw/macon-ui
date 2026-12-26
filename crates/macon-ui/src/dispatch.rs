@@ -307,7 +307,7 @@
 //!   Ctrl+…, chữ) và `TextInput`/`Ime*` bị nuốt như ở nút (`forwards_unhandled` là `false`); riêng ở `Menu`, lần nhấn một chữ dời
 //!   mục hoạt động tới mục kế tiếp bắt đầu bằng chữ đó ([`list_jump`]), lần lặp thì không.
 //! - **Cuộn**: dời mục hoạt động báo `ScrollIntent::KeyboardFocus(danh sách)` (cùng nguồn với Tab), nên bộ phân xử U7 quyết
-//!   định và `widgets::scroll::apply_request` đưa hàng hoạt động ([`crate::widgets::list`]`::active_row`) vào khung ở khung kế.
+//!   định và `widgets::scroll::reveal` đưa hàng hoạt động ([`crate::widgets::list`]`::active_row`) vào khung ở khung kế.
 //! - **Chốt khung** ([`settle_active`], ngay sau khi dựng chỉ mục): giá trị `WidgetState::active_item` luôn trỏ vào một hàng
 //!   đang có (khoá cũ nếu còn, không thì mục đang chọn đầu tiên, không thì hàng đầu).
 //!
@@ -830,7 +830,16 @@ impl<Msg: Clone> InputIndex<Msg> {
                 | Behavior::Slider(_)
                 | Behavior::Radio
                 | Behavior::TabBar(_)
-                | Behavior::ListEntry(_) => (CursorIcon::Pointer, KeyCapture::NONE, false),
+                | Behavior::ListEntry(_) => {
+                    let inert =
+                        matches!(&behavior, Behavior::ListEntry(facts) if facts.is_content());
+                    let cursor = if inert {
+                        CursorIcon::Default
+                    } else {
+                        CursorIcon::Pointer
+                    };
+                    (cursor, KeyCapture::NONE, false)
+                }
                 Behavior::Splitter(axis) => (split::cursor_for(*axis), KeyCapture::NONE, false),
                 Behavior::Canvas(canvas) => (
                     canvas.cursor,
@@ -2720,7 +2729,7 @@ pub(crate) fn frame_committed<Msg>(
 /// (`key_action`) lẫn lần lặp (`route_key_repeat`) cùng đi qua. Tính hàng hoạt động ([`list::resolve_active`]) trên các hàng
 /// của khung đã chốt (kể cả hàng đã cuộn khỏi khung: bàn phím đi qua cả danh sách), áp `list::respond`, ghi hàng hoạt động
 /// mới qua setter (H5) và báo cho bộ phân xử cuộn **cùng nguồn với Tab**: `ScrollIntent::KeyboardFocus(danh sách)`, nên
-/// `widgets::scroll::apply_request` đưa hàng hoạt động (`list::active_row`) vào khung ở khung kế; danh sách không tự cuộn.
+/// `widgets::scroll::reveal` đưa hàng hoạt động (`list::active_row`) vào khung ở khung kế; danh sách không tự cuộn.
 /// Trả thông điệp phát ra. Danh sách ảo đi qua cùng đường với nguồn hàng khác ([`with_rows`]).
 ///
 /// Ngoại lệ: phím ↓ khi mục hoạt động của menu chưa có dấu gì ([`unseen_menu_item`]) thì đứng yên, chỉ làm vòng hiện ở nó.

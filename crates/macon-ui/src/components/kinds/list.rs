@@ -167,6 +167,10 @@ pub enum ListEntry<Msg> {
     Menu(MenuItem<Msg>),
     /// Experimental: Menu separator (U-POPUP), has only a key: not selectable, lower than other rows.
     Separator(Key),
+    /// Experimental: A row whose only child is an element chosen by the application, built by
+    /// [`VirtualRow::content`](crate::widgets::virtual_list::VirtualRow::content). It draws nothing itself and has no
+    /// message.
+    Content(Key),
 }
 
 impl<Msg> ListEntry<Msg> {
@@ -177,7 +181,7 @@ impl<Msg> ListEntry<Msg> {
             Self::Item { item, .. } => &item.key,
             Self::Cells(row) => &row.key,
             Self::Menu(item) => &item.key,
-            Self::Separator(key) => key,
+            Self::Separator(key) | Self::Content(key) => key,
         }
     }
 }

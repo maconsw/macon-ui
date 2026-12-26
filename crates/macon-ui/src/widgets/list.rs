@@ -267,7 +267,10 @@ pub(crate) fn entry<Msg>(mut entry: ListEntry<Msg>) -> Element<Msg> {
     let menu = match &mut entry {
         ListEntry::Item { item, .. } => item.on_context_menu.take(),
         ListEntry::Cells(row) => row.on_context_menu.take(),
-        ListEntry::Header(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => None,
+        ListEntry::Header(_)
+        | ListEntry::Menu(_)
+        | ListEntry::Separator(_)
+        | ListEntry::Content(_) => None,
     };
     let mut element = Element::new(ElementKind::ListEntry(entry)).with_context_menu(menu);
     *element.children_mut() = cells;
@@ -300,6 +303,8 @@ pub(crate) enum FactKind<Msg> {
         on_activate: Option<Msg>,
         group: Group,
     },
+    /// Hàng nội dung (`VirtualRow::Content`): không phát gì, không vẽ gì.
+    Content,
 }
 
 /// Nhóm của một mục, đủ để tìm hàng tiêu đề của nó.
@@ -353,6 +358,11 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
                     on_toggle: None,
                 },
             },
+            ListEntry::Content(key) => Self {
+                key: key.clone(),
+                initial: None,
+                kind: FactKind::Content,
+            },
             ListEntry::Item { item, grouped } => Self {
                 key: item.key.clone(),
                 initial: None,
@@ -371,6 +381,10 @@ impl<Msg> EntryFacts<Msg> {
     /// Hàng đang chọn (tiêu đề nhóm không bao giờ "đang chọn").
     pub(crate) fn is_selected(&self) -> bool {
         matches!(self.kind, FactKind::Item { selected: true, .. })
+    }
+
+    pub(crate) fn is_content(&self) -> bool {
+        matches!(self.kind, FactKind::Content)
     }
 
     fn is_header(&self) -> bool {
@@ -534,12 +548,12 @@ pub(crate) fn respond<Msg: Clone>(
                 ..
             }) => stay(vec![on_activate.as_ref().unwrap_or(on_select).clone()]),
             Some(FactKind::Header { on_toggle, .. }) => stay(on_toggle.iter().cloned().collect()),
-            None => stay(Vec::new()),
+            Some(FactKind::Content) | None => stay(Vec::new()),
         },
         ListKey::Space => match rows.facts(active).as_deref().map(|row| &row.kind) {
             Some(FactKind::Item { on_select, .. }) => stay(vec![on_select.clone()]),
             Some(FactKind::Header { on_toggle, .. }) => stay(on_toggle.iter().cloned().collect()),
-            None => stay(Vec::new()),
+            Some(FactKind::Content) | None => stay(Vec::new()),
         },
         ListKey::Left => match rows.facts(active).as_deref().map(|row| &row.kind) {
             Some(FactKind::Header {
@@ -569,14 +583,16 @@ pub(crate) fn respond<Msg: Clone>(
                     _ => stay(Vec::new()),
                 }
             }
-            Some(FactKind::Header { .. }) | None => stay(Vec::new()),
+            Some(FactKind::Header { .. } | FactKind::Content) | None => stay(Vec::new()),
         },
         ListKey::Right => match rows.facts(active).as_deref().map(|row| &row.kind) {
             Some(FactKind::Header {
                 collapsed: true,
                 on_toggle: Some(msg),
             }) => stay(vec![msg.clone()]),
-            Some(FactKind::Header { .. } | FactKind::Item { .. }) | None => stay(Vec::new()),
+            Some(FactKind::Header { .. } | FactKind::Item { .. } | FactKind::Content) | None => {
+                stay(Vec::new())
+            }
         },
     }
 }
@@ -599,7 +615,7 @@ pub(crate) fn click<Msg: Clone>(facts: &EntryFacts<Msg>, count: u32) -> Vec<Msg>
             vec![msg.clone()]
         }
         FactKind::Header { on_toggle, .. } if !double => on_toggle.iter().cloned().collect(),
-        FactKind::Header { .. } => Vec::new(),
+        FactKind::Header { .. } | FactKind::Content => Vec::new(),
     }
 }
 
@@ -622,7 +638,7 @@ pub(crate) fn active_row(
     if list.tag == VIRTUAL_TAG {
         let state = runtime.virtual_state(&list.id)?;
         let at = state.active.filter(|&at| at < state.grid.total)?;
-        return Some(virtual_row_rect(list.content, state.grid, at, scale));
+        return Some(virtual_row_rect(list.content, &state.grid, at, scale));
     }
     if list.tag != LIST_TAG {
         return None;
@@ -1035,7 +1051,10 @@ pub(crate) fn measure_rows<Msg>(
             continue;
         };
         if let ElementKind::ListEntry(entry) = element.kind()
-            && !matches!(entry, ListEntry::Menu(_) | ListEntry::Separator(_))
+            && !matches!(
+                entry,
+                ListEntry::Menu(_) | ListEntry::Separator(_) | ListEntry::Content(_)
+            )
             && let Some(node) = nodes.get(i)
             && node.tag == ENTRY_TAG
             && visible(node)
@@ -1740,8 +1759,8 @@ impl RowGeometry {
             bar,
         };
         match entry {
-            // Vẽ theo rect của node (`widgets::menu`), không theo hình học này.
-            ListEntry::Menu(_) | ListEntry::Separator(_) => {}
+            // Vẽ theo rect của node (`widgets::menu`) hay không vẽ gì, không theo hình học này.
+            ListEntry::Menu(_) | ListEntry::Separator(_) | ListEntry::Content(_) => {}
             ListEntry::Cells(row) => {
                 // Số ô sẽ đẩy vào đã biết trước: cấp phát đúng một lần.
                 let shown = columns.map_or(1, <[_]>::len);
@@ -1918,6 +1937,7 @@ pub(crate) fn paint_entry<Msg>(
     let selected = match entry {
         ListEntry::Menu(item) => return menu::paint_item(painter, ctx, item),
         ListEntry::Separator(_) => return menu::paint_separator(painter, ctx),
+        ListEntry::Content(_) => return,
         ListEntry::Header(_) => false,
         ListEntry::Item { item, .. } => item.selected,
         ListEntry::Cells(row) => row.selected,
@@ -1951,7 +1971,7 @@ pub(crate) fn paint_entry<Msg>(
         colors.text_secondary
     };
     match entry {
-        ListEntry::Menu(_) | ListEntry::Separator(_) => {}
+        ListEntry::Menu(_) | ListEntry::Separator(_) | ListEntry::Content(_) => {}
         ListEntry::Cells(row) => {
             let color = painter.fade(colors.on_surface, disabled);
             for (cell, &slot) in row.cells.iter().zip(&geometry.cells) {
@@ -4056,7 +4076,10 @@ mod tests {
                 |x: f32| self.up((self.round(x) + self.icon).max(x + self.icon) + self.gap);
             let right = self.down(row.origin.x + row.size.width - self.pad);
             match entry {
-                ListEntry::Cells(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => {
+                ListEntry::Cells(_)
+                | ListEntry::Menu(_)
+                | ListEntry::Separator(_)
+                | ListEntry::Content(_) => {
                     unreachable!("mô hình chỉ sinh hàng danh sách")
                 }
                 ListEntry::Header(header) => {
@@ -4223,7 +4246,10 @@ mod tests {
             })
         };
         match entry {
-            ListEntry::Cells(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => {
+            ListEntry::Cells(_)
+            | ListEntry::Menu(_)
+            | ListEntry::Separator(_)
+            | ListEntry::Content(_) => {
                 unreachable!("mô hình chỉ sinh hàng danh sách")
             }
             ListEntry::Header(header) => [None, run(g.main, &header.title), None],
@@ -4283,7 +4309,10 @@ mod tests {
     ) -> Vec<Part> {
         let bad = |t: Option<&str>| t.is_some_and(|t| !t.is_empty() && faults.is_bad(t));
         match entry {
-            ListEntry::Cells(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => {
+            ListEntry::Cells(_)
+            | ListEntry::Menu(_)
+            | ListEntry::Separator(_)
+            | ListEntry::Content(_) => {
                 unreachable!("mô hình chỉ sinh hàng danh sách")
             }
             ListEntry::Header(header) => [(Part::Title, bad(Some(&header.title)))].to_vec(),

@@ -91,6 +91,25 @@ impl EndState {
     }
 }
 
+/// Chỗ mà một vùng cuộn dọc giữ yên qua các lượt layout của **một** khung, khi nội dung phía trên nó đổi chiều cao (#158; quy tắc
+/// ở mục "Keeping the reading position" của `widgets::scroll`).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Hold {
+    /// Cuối nội dung.
+    End,
+    /// Đỉnh của `target` (con cháu của vùng cuộn), hay của hàng `row` khi `target` là danh sách ảo, cách đỉnh vùng nội dung của vùng
+    /// cuộn `y` dp. Hàng `row` bằng số hàng: cuối danh sách.
+    ///
+    /// `tail`: đáy của đích không được trôi quá đỉnh vùng nội dung. Đích chỉ còn thấy phần cuối rồi co lại thì những gì đứng dưới nó
+    /// chỉ dời hết phần đã thấy. Hàng chưa đo lần nào thì không: nó thấp hơn ước lượng không có nghĩa là nó vừa co.
+    At {
+        target: WidgetId,
+        row: Option<usize>,
+        y: f64,
+        tail: bool,
+    },
+}
+
 /// Một nguồn thay đổi độ lệch cuộn, báo cho bộ phân xử **trước** khi đổi gì (xem mục "Phân xử" của `widgets::scroll`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ScrollIntent {

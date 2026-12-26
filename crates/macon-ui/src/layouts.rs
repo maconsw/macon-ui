@@ -16,7 +16,7 @@ use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::switch::track_slot;
-use crate::components::kinds::virtual_list::RowGrid;
+use crate::components::kinds::virtual_list::{RowGrid, measured_height};
 use crate::components::kinds::{progress, slider};
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
@@ -25,6 +25,7 @@ use crate::id::{Segment, WidgetId};
 use crate::layout_types::{ColumnSpan, intersect, sane};
 use crate::runtime::{ReconcileError, ResolvedTree, ResolvedWidget, UiRuntime};
 use crate::themes::Theme;
+use crate::widget_state::scroll::Hold;
 
 pub use crate::host::TextMeasure;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
@@ -338,6 +339,8 @@ impl LayoutNode {
 pub struct LayoutTree {
     nodes: Vec<LayoutNode>,
     index: HashMap<WidgetId, usize>,
+    /// Lưới của các danh sách ảo đo chiều cao hàng, với số đo của lượt này.
+    row_grids: Vec<(WidgetId, RowGrid)>,
 }
 
 impl LayoutTree {
@@ -350,7 +353,16 @@ impl LayoutTree {
             .enumerate()
             .map(|(i, n)| (n.id.clone(), i))
             .collect();
-        Self { nodes, index }
+        Self {
+            nodes,
+            index,
+            row_grids: Vec::new(),
+        }
+    }
+
+    /// Lưới của các danh sách ảo đo chiều cao hàng ([`RowGrid::table`]); rỗng khi cây không có danh sách nào như vậy.
+    pub(crate) fn row_grids(&self) -> &[(WidgetId, RowGrid)] {
+        &self.row_grids
     }
 
     /// Experimental: All nodes in preorder.
@@ -361,6 +373,11 @@ impl LayoutTree {
     /// Experimental: The node of widget `id`, if any.
     pub fn get(&self, id: &WidgetId) -> Option<&LayoutNode> {
         self.index.get(id).map(|&i| &self.nodes[i])
+    }
+
+    /// Chỉ số (duyệt trước) của node của widget `id`.
+    pub(crate) fn position(&self, id: &WidgetId) -> Option<usize> {
+        self.index.get(id).copied()
     }
 
     /// Experimental: Number of nodes.
@@ -623,7 +640,8 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
                 | ListEntry::Header(_)
                 | ListEntry::Item { .. }
                 | ListEntry::Menu(_)
-                | ListEntry::Separator(_) => base.mode,
+                | ListEntry::Separator(_)
+                | ListEntry::Content(_) => base.mode,
             },
             // Mục của menu có bề rộng tự nhiên: menu rộng theo nhãn dài nhất.
             text: match entry {
@@ -636,6 +654,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             },
             min_height: match entry {
                 ListEntry::Separator(_) => 2.0 * theme.spacing.xs + theme.controls.outline_width,
+                ListEntry::Content(_) => 0.0,
                 _ => theme.controls.list_row_height,
             },
             ..base
@@ -813,9 +832,14 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
 }
 
 /// Lưới của danh sách ảo ở nút `at` (`grids`: theo thứ tự nút; mọi nút [`Mode::Rows`] có mặt).
-fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> RowGrid {
+fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> &RowGrid {
+    &grids[grid_index(grids, at)].1
+}
+
+/// Vị trí trong `grids` của danh sách ảo ở nút `at`.
+fn grid_index(grids: &[(usize, RowGrid)], at: usize) -> usize {
     let found = grids.binary_search_by_key(&at, |&(node, _)| node);
-    grids[found.expect("mọi danh sách ảo có lưới")].1
+    found.expect("mọi danh sách ảo có lưới")
 }
 
 /// Vị trí trong `splits` (theo thứ tự nút) của `split_pane` ở nút `at`; mọi nút [`Mode::Split`] có mặt.
@@ -975,7 +999,7 @@ pub(crate) fn effective_offset(stored: f32, max: f32, scale: f32) -> f32 {
 /// Rect của hàng `at` trong danh sách ảo có vùng nội dung `content` (đã cuộn và snap) trên lưới `grid`. Định nghĩa duy nhất
 /// cho hàng có node và cho hộp của hàng hoạt động không có node, nên hai nơi luôn trùng. Cộng bằng `f64`: hàng trong vùng
 /// nhìn của một danh sách dài có `content.y` và đỉnh hàng lớn ngược dấu.
-pub(crate) fn virtual_row_rect(content: Rect, grid: RowGrid, at: usize, scale: f32) -> Rect {
+pub(crate) fn virtual_row_rect(content: Rect, grid: &RowGrid, at: usize, scale: f32) -> Rect {
     let edge = |at| (f64::from(content.origin.y) + grid.top(at)) as f32;
     let (top, bottom) = (edge(at), edge(at + 1));
     let y1 = snap_to_pixel(top, scale);
@@ -1389,7 +1413,8 @@ pub(crate) fn layout_resolved<Msg>(
         .enumerate()
         .map(|(i, &(element, _, _))| {
             if let ElementKind::VirtualList(list) = element.kind() {
-                grids.push((i, RowGrid::of(list, theme.controls.min_target)));
+                let known = runtime.virtual_state(&ids[i].id).map(|state| &state.grid);
+                grids.push((i, RowGrid::of(list, theme.controls.min_target, known)));
             }
             if let ElementKind::SplitPane(spec) = element.kind() {
                 let held = runtime
@@ -1456,6 +1481,14 @@ pub(crate) fn layout_resolved<Msg>(
             items[c].clips = true;
         }
     }
+    // Hàng có chiều cao cho trước cắt phần nội dung không vừa.
+    for &(i, ref grid) in grids.iter().filter(|(_, grid)| grid.table.is_none()) {
+        debug_assert!(grid.height > 0.0);
+        for &c in &children[i] {
+            let entry = flat[c].0.kind();
+            items[c].clips |= matches!(entry, ElementKind::ListEntry(ListEntry::Content(_)));
+        }
+    }
     // Ô chứa widget có đệm ngang và chiều căn của ô tiêu đề cùng cột, và cắt widget tràn.
     let cell_boxes = cell_boxes(&flat, &children, &items);
     for cell in 0..n {
@@ -1474,6 +1507,11 @@ pub(crate) fn layout_resolved<Msg>(
         }
     }
     let items = items;
+    // Chỉ số của hàng là con đầu tiên của danh sách ảo.
+    let first_row = |list: &WidgetId| {
+        let state = runtime.virtual_state(list);
+        state.map_or(0, |state| state.rows.start)
+    };
     let gap_of = |i: usize| sane(items[i].props.gap);
 
     // Lượt 1 (dưới lên): kích thước tự nhiên.
@@ -1675,7 +1713,16 @@ pub(crate) fn layout_resolved<Msg>(
             None => own_h,
         };
         let kids_h = match it.mode {
-            Mode::Rows => grid_at(&grids, i).extent(),
+            // Hàng đo được chiều cao ngay ở lượt này, nên cỡ danh sách và chỗ của mọi hàng đã theo số đo mới.
+            Mode::Rows => {
+                let at = grid_index(&grids, i);
+                let rows = children[i].iter();
+                grids[at].1.measured(
+                    first_row(&ids[i].id),
+                    rows.map(|&c| measured_height(hh[c], input.scale_factor)),
+                );
+                grids[at].1.extent()
+            }
             mode @ Mode::Split(_) => {
                 let split = &splits[split_at(&splits, i)];
                 let panes = children[i].iter().take(split.slots()).step_by(2);
@@ -1843,9 +1890,10 @@ pub(crate) fn layout_resolved<Msg>(
             // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`); ở đây hàng nằm ở y = 0, để
             // widget trong ô của nó có toạ độ dọc tính từ đỉnh hàng (f32 của cả danh sách dài không đủ chính xác).
             Mode::Rows => {
-                let height = grid_at(&grids, i).top(1) as f32;
-                for &c in kids {
-                    (x[c], h[c]) = (cx, height);
+                let (grid, first) = (grid_at(&grids, i), first_row(&ids[i].id));
+                for (k, &c) in kids.iter().enumerate() {
+                    let row = (first + k).min(grid.total.saturating_sub(1));
+                    (x[c], h[c]) = (cx, grid.height_of(row));
                 }
             }
             Mode::Cells => {
@@ -1898,7 +1946,8 @@ pub(crate) fn layout_resolved<Msg>(
         }
     }
     // Các hàng chưa có rect ở đây: bao hộp của danh sách ảo là cả lưới.
-    for &(i, grid) in &grids {
+    for (i, grid) in &grids {
+        let i = *i;
         extent[i] = Size::new(contents[i].size.width, grid.extent());
     }
 
@@ -1915,9 +1964,7 @@ pub(crate) fn layout_resolved<Msg>(
         let shift = parent.map_or(still, |p| child_shift[p]);
         let list = parent.filter(|&p| !grids.is_empty() && items[p].mode == Mode::Rows);
         let (rect, content) = if let Some(p) = list {
-            let first = runtime
-                .virtual_state(&ids[p].id)
-                .map_or(0, |state| state.rows.start);
+            let first = first_row(&ids[p].id);
             let row = virtual_row_rect(
                 nodes[p].content,
                 grid_at(&grids, p),
@@ -1948,7 +1995,42 @@ pub(crate) fn layout_resolved<Msg>(
             let stored = if follows {
                 max
             } else {
-                state.map_or(0.0, |state| state.scroll_offset)
+                match runtime.hold(&ids[i].id) {
+                    Some(Hold::End) => Some(max),
+                    // Độ lệch đưa đích của lượt này về đúng chỗ cũ của nó: nội dung phía trên đổi thì không tốn thêm lượt nào.
+                    Some(Hold::At {
+                        target,
+                        row,
+                        y,
+                        tail,
+                    }) => {
+                        let is_target = |&at: &usize| ids[at].id == *target;
+                        let edges = match row {
+                            Some(row) => {
+                                let lists = &mut grids.iter().map(|&(at, _)| at);
+                                lists.find(is_target).map(|at| {
+                                    let (grid, row) = (grid_at(&grids, at), *row);
+                                    let list = f64::from(contents[at].origin.y);
+                                    let next = (row + 1).min(grid.total);
+                                    (list + grid.top(row), list + grid.top(next))
+                                })
+                            }
+                            None => (i + 1..n).find(is_target).map(|at| {
+                                let (top, height) = (rects[at].origin.y, rects[at].size.height);
+                                (f64::from(top), f64::from(top) + f64::from(height))
+                            }),
+                        };
+                        // Đích chỉ còn thấy phần cuối rồi co lại: đáy của nó dừng ở mép trên, để những gì đứng dưới nó không trôi
+                        // lên quá phần đã thấy.
+                        let view = f64::from(contents[i].origin.y);
+                        edges.map(|(top, bottom)| {
+                            let last = if *tail { bottom } else { f64::INFINITY };
+                            ((top - y).min(last) - view) as f32
+                        })
+                    }
+                    None => None,
+                }
+                .unwrap_or_else(|| state.map_or(0.0, |state| state.scroll_offset))
             };
             let offset = effective_offset(stored, max, scale);
             child_shift[i] = axis.shifted(shift, -offset);
@@ -2047,7 +2129,12 @@ pub(crate) fn layout_resolved<Msg>(
                 .is_some_and(|p| nodes[p].slides || items[p].scrolls == Some(SplitAxis::Row)),
         });
     }
-    LayoutTree::from_nodes(nodes)
+    let mut tree = LayoutTree::from_nodes(nodes);
+    let measured = grids.into_iter().filter(|(_, grid)| grid.table.is_some());
+    tree.row_grids = measured
+        .map(|(i, grid)| (ids[i].id.clone(), grid))
+        .collect();
+    tree
 }
 
 #[cfg(test)]
@@ -2135,8 +2222,9 @@ mod tests {
         let grid = RowGrid {
             height,
             total: total.min(357_142),
+            table: None,
         };
-        runtime.materialized(&sv.keyed_child("l".into()), rows, grid);
+        runtime.materialized(&sv.keyed_child("l".into()), rows, grid, 0);
         let input = LayoutInput::new(Size::new(200.0, 400.0), scale, &theme);
         layout(&tree, &input, &mut m(), &runtime).unwrap()
     }

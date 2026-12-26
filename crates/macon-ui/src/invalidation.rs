@@ -94,6 +94,7 @@
 //! | `ListEntry`: columns of the widgets in cells (`Cells.slots`) | `PAINT` (rows have fixed height; a row's children are keyed by column, so a new child carries the new node's bits itself) |
 //! | `ListEntry`: `Cells.widgets` (empty once the row is in the tree: widgets are the row's children), `Cells.on_select`, `Cells.on_activate` | no bit |
 //! | `ListEntry`: `Menu.label`; switching between `Menu`, `Separator` and another row kind (U-POPUP) | `LAYOUT \| PAINT` (menu items have a natural width, separators their own height) |
+//! | `ListEntry`: switching between `Content` and another row kind | `LAYOUT \| PAINT` (its height follows its child, which classifies itself) |
 //! | `ListEntry`: `Menu.selected` | `PAINT` |
 //! | `ListEntry`: `Menu.on_select`, `Menu.enabled` (goes through the row's `StyleProps.disabled`) | no bit |
 //! | `list`: row count, keys or row order changed (group collapsed/expanded, item added/removed) | `STRUCTURE` on the `list` node (rows are nodes with a keyed `WidgetId`, H6) |
@@ -1292,10 +1293,11 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 Invalidation::NONE
             }
         }
-        (ListEntry::Separator(_), ListEntry::Separator(_)) => Invalidation::NONE,
-        // Hàng của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng.
-        (ListEntry::Menu(_) | ListEntry::Separator(_), _)
-        | (_, ListEntry::Menu(_) | ListEntry::Separator(_)) => LAYOUT_PAINT,
+        (ListEntry::Separator(_), ListEntry::Separator(_))
+        | (ListEntry::Content(_), ListEntry::Content(_)) => Invalidation::NONE,
+        // Hàng của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng, hàng nội dung cao theo con.
+        (ListEntry::Menu(_) | ListEntry::Separator(_) | ListEntry::Content(_), _)
+        | (_, ListEntry::Menu(_) | ListEntry::Separator(_) | ListEntry::Content(_)) => LAYOUT_PAINT,
         (ListEntry::Header(_), ListEntry::Item { .. } | ListEntry::Cells(_))
         | (ListEntry::Item { .. }, ListEntry::Header(_) | ListEntry::Cells(_))
         | (ListEntry::Cells(_), ListEntry::Header(_) | ListEntry::Item { .. }) => {
@@ -2142,7 +2144,7 @@ mod tests {
                         "list.menu.selected",
                     ]
                 }
-                ListEntry::Separator(_) => &[],
+                ListEntry::Separator(_) | ListEntry::Content(_) => &[],
                 ListEntry::Cells(row) => {
                     let TableRow {
                         key: _,

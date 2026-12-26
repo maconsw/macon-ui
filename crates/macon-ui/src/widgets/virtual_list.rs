@@ -63,15 +63,64 @@
 //! moved or removed that row, never when scrolling. **Provide `index_of` when the list has over 50,000 rows or the data
 //! changes often.**
 //!
+//! # Rows of different heights (#158)
+//!
+//! With [`RowHeight::Estimated`] every row is as tall as its content; [`VirtualRow::content`] puts any element in a row. A
+//! chat:
+//!
+//! ```
+//! use std::sync::Arc;
+//! use macon_ui::components::Element;
+//! use macon_ui::id::Key;
+//! use macon_ui::layouts::Length;
+//! use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
+//!
+//! struct Message { id: u64, text: String }
+//!
+//! fn chat(messages: &Arc<Vec<Message>>) -> Element<()> {
+//!     let (keys, rows) = (Arc::clone(messages), Arc::clone(messages));
+//!     let list = VirtualList::new(
+//!         messages.len(),
+//!         RowHeight::Estimated(60.0),
+//!         move |i| Key::new(format!("m{}", keys[i].id)),
+//!         move |i| {
+//!             let text = Element::label(rows[i].text.as_str()).wrap(true);
+//!             VirtualRow::content(format!("m{}", rows[i].id), text)
+//!         },
+//!     );
+//!     Element::scroll_view(vec![Element::virtual_list(list).with_key("messages")])
+//!         .with_key("chat")
+//!         .height(Length::Fill(1.0))
+//!         .follow_end(true)
+//! }
+//! # chat(&Arc::new(vec![Message { id: 1, text: "Hello".to_owned() }]));
+//! ```
+//!
+//! - A row is measured when it is built, in the same layout pass that places it, so no frame shows a wrong height. Built
+//!   rows are measured again in every pass: a new width or a longer text needs no call from the app.
+//! - Rows that were never built count with the estimate. Only the scroll bar shows it: the thumb changes size and place a
+//!   little as rows are measured. While the thumb is dragged through such rows it can drift from the pointer.
+//! - **What the user is reading does not move** when rows above are added, removed, measured or change height: the first
+//!   visible row keeps its place, found again by its key, so keys must stay with the data and not be the index. The
+//!   details are in [`crate::widgets::scroll`], "Keeping the reading position".
+//! - Rows can be added at the start, at the end or in between. When they arrive at several places at once, or without
+//!   [`VirtualList::index_of`], finding the row again can take a scan of `key_of` (at most `row count` calls in one frame).
+//!   Rows added only at the start or only at the end need no scan.
+//! - Building, layout and drawing cost time for the visible rows only. The heights take 12 bytes per row; a frame that
+//!   measures a new height copies them, and rows added at the start rebuild them.
+//!
 //! # Limitations
 //!
-//! - All rows have equal height, exactly `h` of [`RowHeight::Fixed`] (not following `controls.list_row_height`), no
+//! - With [`RowHeight::Fixed`] all rows have equal height, exactly its `h` (not following `controls.list_row_height`), no
 //!   lower than `controls.min_target` (24 dp), and no lower than 1 dp even if the theme sets `min_target` smaller. The
 //!   number of rows with nodes is therefore at most `⌈H / h⌉ + 3 + 2 × overscan` where `H` is the viewport height (not
 //!   more than the window height): 21 at a 280 dp viewport with 28 dp rows and overscan 4, 811 at an 800 dp viewport if
 //!   the theme lowers the floor to 1 dp.
 //! - The whole list is at most [`MAX_DIMENSION`](crate::layouts::MAX_DIMENSION) tall: 357,142 rows of 28 dp. Rows after
-//!   that are unreachable (End stops at the last reachable row).
+//!   that are unreachable (End stops at the last reachable row). With [`RowHeight::Estimated`] what counts is the sum of the
+//!   heights, and the content after the limit cannot be scrolled to.
+//! - The rows of a `Table` have equal height.
+//! - `UiCx::scroll_into_view` cannot show a row that is not built: it has no node.
 //! - A row that leaves the built range and comes back is a **new** row: click a row, scroll it far away, back, and
 //!   click again within 500 ms and the second is a single click, not a double-click (`ListView` counts a double-click).
 //!   Similarly, if a pressed row leaves the built range, the release is not a click.
@@ -86,28 +135,40 @@
 //! scroll-into-view step, the visible range is recomputed; any missing rows are built and applied, with a second
 //! layout. There is no third: the visible range depends only on geometry outside the rows (the list's size does not
 //! read children) and on the scroll offset, both already fixed. A scroll that the existing range still covers only
-//! redoes layout. Scrolling never calls `view`. The error contract is at `changes/U-VIRTUAL-LIST-design.md`, section
+//! redoes layout. Scrolling never calls `view`.
+//!
+//! [`RowHeight::Estimated`] changes two things. The row range moves with the row being read, which `predict` finds again by
+//! key. And a layout can change heights, so the visible range can still have a gap after the second layout, when rows are
+//! much shorter than the estimate: missing rows are built again, twice as many each time, until there is no gap. A frame
+//! without new rows still takes one layout.
+//!
+//! The error contract is at `changes/U-VIRTUAL-LIST-design.md`, section
 //! 5.1.
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::{RowGrid, VIRTUAL_TAG};
 use crate::components::{Element, ElementKind};
-use crate::id::{Key, WidgetId};
-use crate::layouts::{LayoutInput, LayoutNode, LayoutTree, Length, effective_offset};
+use crate::id::{Key, Segment, WidgetId};
+use crate::layouts::{
+    LayoutInput, LayoutNode, LayoutTree, Length, effective_offset, virtual_row_rect,
+};
 use crate::runtime::{ResolvedTree, UiRuntime, elements};
+use crate::widget_state::scroll::Hold;
 use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use crate::widgets::list::{self, EntryFacts, FactKind, Group, ListEntry, RowSource};
+use crate::widgets::scroll;
 
 pub use crate::components::kinds::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 impl<Msg> Element<Msg> {
     /// Experimental: Virtual list (see [`crate::widgets::virtual_list`]). Width `Fill(1.0)`, height
-    /// `row count × row height`: put it in a `ScrollView` with a constrained height to scroll. Focusable (one Tab stop
+    /// the sum of the row heights: put it in a `ScrollView` with a constrained height to scroll. Focusable (one Tab stop
     /// for the whole list). Children added with `with_child` are dropped: `UiApp` builds the rows itself.
     #[must_use]
     pub fn virtual_list(list: VirtualList<Msg>) -> Self {
@@ -151,46 +212,101 @@ pub(crate) struct Window {
     pub id: WidgetId,
     pub grid: RowGrid,
     pub rows: Range<usize>,
+    /// Hàng `i` của khung trước nay là hàng `i + shift`.
+    pub shift: isize,
 }
 
-/// Dải hàng cho **mọi** danh sách ảo của `tree` (cây `view` vừa trả, chưa áp): dự đoán từ `layout` của khung trước.
+/// Những gì [`predict`] tính cho một cây mới.
+#[derive(Debug, Default)]
+pub(crate) struct Plan {
+    /// Dải hàng của mọi danh sách ảo.
+    pub windows: Vec<Window>,
+    /// Chỗ đang đọc của các vùng cuộn chứa chúng, cho các lượt layout của khung.
+    pub holds: Vec<(WidgetId, Hold)>,
+    /// Số lời gọi closure đã làm để tìm lại hàng đang đọc.
+    pub calls: VirtualCalls,
+}
+
+/// Dải hàng cho **mọi** danh sách ảo của `tree` (cây `view` vừa trả, chưa áp): dự đoán từ `layout` của khung trước. Danh sách đo chiều
+/// cao hàng, hay nằm trong một vùng của `areas` (`scroll::reading_areas`), thì hàng đang đọc được tìm lại bằng khoá: dải dời theo
+/// nó, và chỗ của nó được giữ.
 pub(crate) fn predict<Msg>(
     tree: &ResolvedTree<'_, Msg>,
+    areas: &[WidgetId],
     layout: &LayoutTree,
     runtime: &UiRuntime,
     input: &LayoutInput<'_>,
-) -> Vec<Window> {
-    windows(tree, layout, runtime, input, |_, _| true)
+) -> Plan {
+    let mut plan = Plan::default();
+    let min_target = input.theme.controls.min_target;
+    each_list(tree, |nth, id, list| {
+        let old = runtime.virtual_state(id).zip(place(layout, id));
+        let kept = |place: &Place<'_>| {
+            let area = place.area.map(|area| &area.id);
+            list.measures() || area.is_some_and(|area| areas.contains(area))
+        };
+        let (grid, seen, shift) = match old.filter(|(_, place)| kept(place)) {
+            Some((state, place)) => follow_rows(list, state, &place, runtime, input, &mut plan),
+            None => {
+                let grid = RowGrid::of(list, min_target, None);
+                let seen = visible(layout, id, &grid, runtime, input);
+                (grid, seen, 0)
+            }
+        };
+        plan.windows.push(Window {
+            nth,
+            id: id.clone(),
+            rows: grid.widen(seen, list.effective_overscan()),
+            grid,
+            shift,
+        });
+    });
+    plan
 }
 
 /// Dải hàng cho các danh sách ảo của `tree` (cây đã áp) mà hàng thấy được theo `layout` và độ lệch cuộn hiện tại chưa có
-/// node đủ. Rỗng: không phải dựng gì.
+/// node đủ. Rỗng: không phải dựng gì. `round`: khung đã dựng thêm hàng bao nhiêu lần; mỗi lần sau nới gấp đôi, nên hàng thấp hơn ước
+/// lượng nhiều lần vẫn phủ kín vùng nhìn sau vài lượt.
 pub(crate) fn missing<Msg>(
     tree: &ResolvedTree<'_, Msg>,
     layout: &LayoutTree,
     runtime: &UiRuntime,
     input: &LayoutInput<'_>,
+    round: u32,
 ) -> Vec<Window> {
-    windows(tree, layout, runtime, input, |built, seen| {
-        !(seen.is_empty()
-            || built.is_some_and(|b| b.rows.start <= seen.start && seen.end <= b.rows.end))
-    })
+    let mut out = Vec::new();
+    each_list(tree, |nth, id, list| {
+        let state = runtime.virtual_state(id);
+        let known = state.map(|state| &state.grid);
+        let grid = RowGrid::of(list, input.theme.controls.min_target, known);
+        let seen = visible(layout, id, &grid, runtime, input);
+        let covers =
+            |built: &VirtualState| built.rows.start <= seen.start && seen.end <= built.rows.end;
+        if seen.is_empty() || state.is_some_and(covers) {
+            return;
+        }
+        let overscan = list.effective_overscan() << round.min(16);
+        out.push(Window {
+            nth,
+            id: id.clone(),
+            rows: grid.widen(seen, overscan),
+            grid,
+            shift: 0,
+        });
+    });
+    out
 }
 
-/// Danh sách ảo nào của `tree` mà `wanted(hàng đang có, hàng thấy được)` thì kèm dải cần dựng: hàng thấy được nới
-/// `overscan`. Cây không có danh sách ảo chỉ tốn một lượt so tên loại.
-fn windows<Msg>(
+/// Gọi `f` với thứ tự, id và mô tả của mỗi danh sách ảo được dựng hàng của `tree`. Cây không có danh sách ảo chỉ tốn một lượt so tên
+/// loại.
+fn each_list<Msg>(
     tree: &ResolvedTree<'_, Msg>,
-    layout: &LayoutTree,
-    runtime: &UiRuntime,
-    input: &LayoutInput<'_>,
-    wanted: impl Fn(Option<&VirtualState>, &Range<usize>) -> bool,
-) -> Vec<Window> {
+    mut f: impl FnMut(usize, &WidgetId, &VirtualList<Msg>),
+) {
     let widgets = tree.widgets();
     if !widgets.iter().any(|widget| widget.tag == VIRTUAL_TAG) {
-        return Vec::new();
+        return;
     }
-    let mut out = Vec::new();
     let mut nth = 0;
     // Danh sách ảo trong hàng của một danh sách ảo (widget trong ô) không có hàng nào: `fill` không đi vào các hàng nó dựng, nên
     // cũng không đếm ở đây.
@@ -203,38 +319,39 @@ fn windows<Msg>(
             continue;
         }
         outer = Some(&widget.id);
-        let grid = RowGrid::of(list, input.theme.controls.min_target);
-        let seen = visible(layout, &widget.id, grid, runtime, input);
-        if wanted(runtime.virtual_state(&widget.id), &seen) {
-            out.push(Window {
-                nth,
-                id: widget.id.clone(),
-                grid,
-                rows: grid.widen(seen, list.effective_overscan()),
-            });
-        }
+        f(nth, &widget.id, list);
         nth += 1;
     }
-    out
 }
 
-/// Các hàng của danh sách `id` sẽ thấy được nếu `layout` được tính lại với độ lệch cuộn **hiện có** trong `runtime` (nới một
-/// pixel vật lý mỗi phía cho phép snap). Chính xác khi từ `layout` tới lượt tính lại chỉ có độ lệch cuộn và các hàng của danh
-/// sách ảo đổi; ngoài ra là dự đoán. `layout` chưa có danh sách thì lấy các hàng đầu cao bằng cửa sổ.
-///
-/// Tổ tiên cuộn `A` dời mọi hậu duệ của nó, kể cả vùng nhìn của tổ tiên cuộn ở trong, lên phần độ lệch đổi của nó; vùng nhìn
-/// của chính `A` chỉ dời theo các tổ tiên ngoài nó.
+/// Các hàng của danh sách `id` sẽ thấy được nếu `layout` được tính lại với độ lệch cuộn **hiện có** trong `runtime`
+/// ([`span`]). `layout` chưa có danh sách thì lấy các hàng đầu cao bằng cửa sổ.
 fn visible(
     layout: &LayoutTree,
     id: &WidgetId,
-    grid: RowGrid,
+    grid: &RowGrid,
     runtime: &UiRuntime,
     input: &LayoutInput<'_>,
 ) -> Range<usize> {
-    let window = f64::from(input.viewport.height);
-    let Some(list) = layout.get(id).filter(|node| node.tag == VIRTUAL_TAG) else {
-        return grid.rows_between(0.0, window);
-    };
+    match place(layout, id) {
+        None => grid.rows_between(0.0, f64::from(input.viewport.height)),
+        Some(place) => span(layout, place.list, runtime, input)
+            .map_or(0..0, |(top, bottom)| grid.rows_between(top, bottom)),
+    }
+}
+
+/// Khoảng dọc (so với đỉnh danh sách) mà vùng nhìn sẽ phủ nếu `layout` được tính lại với độ lệch cuộn **hiện có** trong `runtime`
+/// (nới một pixel vật lý mỗi phía cho phép snap); `None` khi không thấy gì. Chính xác khi từ `layout` tới lượt tính lại chỉ có độ
+/// lệch cuộn và các hàng của danh sách ảo đổi; ngoài ra là dự đoán.
+///
+/// Tổ tiên cuộn `A` dời mọi hậu duệ của nó, kể cả vùng nhìn của tổ tiên cuộn ở trong, lên phần độ lệch đổi của nó; vùng nhìn
+/// của chính `A` chỉ dời theo các tổ tiên ngoài nó.
+fn span(
+    layout: &LayoutTree,
+    list: &LayoutNode,
+    runtime: &UiRuntime,
+    input: &LayoutInput<'_>,
+) -> Option<(f64, f64)> {
     let scale = input.scale_factor;
     let nodes = layout.nodes();
     let mut views: Vec<(&LayoutNode, f64)> = Vec::new();
@@ -252,7 +369,7 @@ fn visible(
         }
         up = node.parent;
     }
-    let (mut top, mut bottom) = (0.0, window);
+    let (mut top, mut bottom) = (0.0, f64::from(input.viewport.height));
     let mut moved = 0.0;
     for (view, delta) in views.into_iter().rev() {
         let y = f64::from(view.rect.origin.y) - moved;
@@ -260,12 +377,254 @@ fn visible(
         bottom = (y + f64::from(view.rect.size.height)).min(bottom);
         moved += delta;
     }
-    if top >= bottom {
-        return 0..0;
-    }
     let origin = f64::from(list.content.origin.y) - moved;
     let pixel = 1.0 / f64::from(scale);
-    grid.rows_between(top - origin - pixel, bottom - origin + pixel)
+    (top < bottom).then_some((top - origin - pixel, bottom - origin + pixel))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hàng đang đọc
+// ---------------------------------------------------------------------------------------------
+
+/// Chỗ của một danh sách ảo trong layout của khung trước.
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    list: &'a LayoutNode,
+    /// `ScrollView` gần nhất chứa nó: vùng giữ chỗ đang đọc.
+    area: Option<&'a LayoutNode>,
+    layout: &'a LayoutTree,
+    at: usize,
+}
+
+fn place<'a>(layout: &'a LayoutTree, id: &WidgetId) -> Option<Place<'a>> {
+    let nodes = layout.nodes();
+    let at = layout
+        .position(id)
+        .filter(|&at| nodes[at].tag == VIRTUAL_TAG)?;
+    let mut up = std::iter::successors(nodes[at].parent, |&at| nodes[at].parent);
+    let scrolls = |at: &usize| {
+        nodes[*at]
+            .scroll
+            .is_some_and(|scroll| scroll.axis == SplitAxis::Column)
+    };
+    Some(Place {
+        list: &nodes[at],
+        area: up.find(scrolls).map(|at| &nodes[at]),
+        layout,
+        at,
+    })
+}
+
+impl Place<'_> {
+    /// Khoá của các hàng có node, từ hàng `first`.
+    fn keys(&self, first: usize) -> Vec<(usize, &Key)> {
+        let below = self.layout.nodes()[self.at + 1..].iter();
+        let rows = below
+            .take_while(|node| node.depth > self.list.depth)
+            .filter(|node| node.parent == Some(self.at));
+        let keys = rows.filter_map(|node| match node.id.path().last() {
+            Some(Segment::Keyed(key)) => Some(key),
+            _ => None,
+        });
+        keys.enumerate().map(|(k, key)| (first + k, key)).collect()
+    }
+
+    /// Giữ đỉnh hàng `row` của danh sách ở chỗ mà nó sẽ có với độ lệch hiện tại; ở dữ liệu mới nó là hàng `now`. `None` khi không
+    /// có vùng cuộn, hay vùng đứng ở đầu mà phía trên hàng không thêm bớt hàng nào (vẫn ở đầu).
+    fn hold(
+        &self,
+        VirtualState {
+            grid, rows: built, ..
+        }: &VirtualState,
+        (row, now): (usize, usize),
+        runtime: &UiRuntime,
+        scale: f32,
+    ) -> Option<(WidgetId, Hold)> {
+        let area = self.area?;
+        if row == now && runtime.scroll_offset(&area.id) == Some(0.0) {
+            return None;
+        }
+        let top = virtual_row_rect(self.list.content, grid, row, scale)
+            .origin
+            .y;
+        let y = f64::from(top) - f64::from(area.content.origin.y);
+        let hold = Hold::At {
+            target: self.list.id.clone(),
+            row: Some(now),
+            y: y + scroll::pending_shift(runtime, area),
+            tail: built.contains(&row),
+        };
+        Some((area.id.clone(), hold))
+    }
+}
+
+/// Hàng đang đọc của danh sách có lưới `grid` và các hàng có node `built`, khi vùng nhìn phủ `seen` ([`span`]): hàng thấy được đầu tiên đã có
+/// node (chiều cao đã đo), không thì hàng thấy được đầu tiên; danh sách nằm trọn phía trên vùng nhìn thì là cuối danh sách (số hàng).
+/// `None` khi nó nằm phía dưới hay rỗng.
+///
+/// `seen` đã nới một pixel mỗi phía: thu lại, nếu không hàng vừa khuất hẳn ở mép trên được coi là đang đọc. Mép hàng nằm trên lưới pixel nên
+/// thu thêm một phần tư pixel không bỏ sót hàng nào, mà nuốt được sai số làm tròn.
+fn reading_row(
+    grid: &RowGrid,
+    built: &Range<usize>,
+    seen: (f64, f64),
+    scale: f32,
+) -> Option<usize> {
+    let margin = 1.25 / f64::from(scale);
+    let (top, bottom) = (seen.0 + margin, seen.1 - margin);
+    if grid.total > 0 && top >= grid.top(grid.total) {
+        return Some(grid.total);
+    }
+    let seen = grid.rows_between(top, bottom);
+    let shown = seen.start.max(built.start)..seen.end.min(built.end);
+    let first = if shown.is_empty() { &seen } else { &shown };
+    (!first.is_empty()).then_some(first.start)
+}
+
+/// Dữ liệu của danh sách ở `place` có thể đã đổi thành `list`: lưới mới, dải hàng sẽ thấy được, và hàng dời bao nhiêu chỉ số. Chỗ đang
+/// đọc được ghi vào `plan`.
+fn follow_rows<Msg>(
+    list: &VirtualList<Msg>,
+    state: &VirtualState,
+    place: &Place<'_>,
+    runtime: &UiRuntime,
+    input: &LayoutInput<'_>,
+    plan: &mut Plan,
+) -> (RowGrid, Range<usize>, isize) {
+    let min_target = input.theme.controls.min_target;
+    let old = &state.grid;
+    let span = span(place.layout, place.list, runtime, input);
+    let reading = span.and_then(|span| reading_row(old, &state.rows, span, input.scale_factor));
+    // Hàng đang đọc trước, rồi các hàng dưới nó, rồi các hàng trên nó: hàng đang đọc bị xoá thì hàng kế tiếp thay nó.
+    let mut keys = place.keys(state.rows.start);
+    let first = reading.unwrap_or(0);
+    let above = keys.iter().take_while(|&&(at, _)| at < first).count();
+    keys.rotate_left(above);
+    let total = RowGrid::reachable(list, min_target);
+    let Some((from, to)) = locate(list, total, old.total, &keys, &mut plan.calls) else {
+        // Không còn hàng nào: dữ liệu khác hẳn.
+        let grid = RowGrid::of(list, min_target, None);
+        let seen = span.map_or(0..0, |(top, bottom)| grid.rows_between(top, bottom));
+        return (grid, seen, 0);
+    };
+    let shift = to.wrapping_sub(from).cast_signed();
+    let grid = old.moved(list, min_target, shift);
+    let Some(((top, bottom), reading)) = span.zip(reading) else {
+        return (grid, 0..0, shift);
+    };
+    let at_end = place.area.is_some_and(|area| {
+        let follows = area.scroll.is_some_and(|scroll| scroll.follows);
+        (follows && !runtime.end(&area.id).away)
+            || runtime.scroll_offset(&area.id) == Some(f32::INFINITY)
+    });
+    // Hàng đang đọc của khung trước và chỉ số mới của nó.
+    let held = if reading == old.total {
+        (reading, grid.total)
+    } else if from >= reading && state.rows.contains(&reading) {
+        (from, to)
+    } else {
+        let now = reading.saturating_add_signed(shift);
+        (reading, now.min(grid.total.saturating_sub(1)))
+    };
+    let by = if at_end {
+        if let Some(area) = place.area {
+            plan.holds.push((area.id.clone(), Hold::End));
+        }
+        grid.top(grid.total) - old.top(old.total)
+    } else {
+        let hold = place.hold(state, held, runtime, input.scale_factor);
+        plan.holds.extend(hold);
+        grid.top(held.1) - old.top(held.0)
+    };
+    let seen = grid.rows_between(top + by, bottom + by);
+    (grid, seen, shift)
+}
+
+/// Tìm lại một trong các hàng `rows` (chỉ số cũ, khoá; hàng cần nhất trước) trong dữ liệu mới có `total` hàng, `before` là số hàng cũ:
+/// (chỉ số cũ, chỉ số mới). Thử chỗ cũ và chỗ cũ dời theo số hàng thêm bớt (nạp thêm ở đầu), rồi `index_of`, rồi mới quét `key_of` từ
+/// chỗ cũ ra hai phía.
+fn locate<Msg>(
+    list: &VirtualList<Msg>,
+    total: usize,
+    before: usize,
+    rows: &[(usize, &Key)],
+    calls: &mut VirtualCalls,
+) -> Option<(usize, usize)> {
+    let mut is_at = |key: &Key, at: usize| {
+        at < total && {
+            calls.key_of += 1;
+            list.key_of.call(at) == *key
+        }
+    };
+    let grown = total.wrapping_sub(before).cast_signed();
+    for &(old, key) in rows {
+        if is_at(key, old) {
+            return Some((old, old));
+        }
+        let moved = old.checked_add_signed(grown).filter(|_| grown != 0);
+        if let Some(moved) = moved.filter(|&at| is_at(key, at)) {
+            return Some((old, moved));
+        }
+    }
+    if let Some(index_of) = &list.index_of {
+        for &(old, key) in rows {
+            if let Some(at) = index_of.call(key.clone())
+                && is_at(key, at)
+            {
+                return Some((old, at));
+            }
+        }
+    }
+    let last = total.checked_sub(1)?;
+    let from = rows.first()?.0.min(last);
+    calls.scans += 1;
+    let wanted: HashMap<&Key, usize> = rows.iter().enumerate().map(|(k, row)| (row.1, k)).collect();
+    let mut best: Option<(usize, usize)> = None;
+    for step in 0..=from.max(last - from) {
+        let after = from.checked_add(step).filter(|&at| at <= last);
+        let ahead = from.checked_sub(step).filter(|_| step > 0);
+        for at in after.into_iter().chain(ahead) {
+            calls.key_of += 1;
+            let found = wanted.get(&list.key_of.call(at)).copied();
+            if let Some(rank) = found.filter(|&rank| best.is_none_or(|(least, _)| rank < least)) {
+                best = Some((rank, at));
+            }
+        }
+        if best.is_some_and(|(rank, _)| rank == 0) {
+            break;
+        }
+    }
+    best.map(|(rank, at)| (rows[rank].0, at))
+}
+
+/// Chỗ phải giữ yên khi `layout` được tính lại trên **cùng dữ liệu** với độ lệch hiện có trong `runtime`, cho mỗi danh sách ảo đo chiều
+/// cao hàng: hàng hoạt động nếu danh sách là `shown` (đích vừa được cuộn vào tầm nhìn) và đang giữ focus, cuối nội dung nếu vùng cuộn
+/// vừa tới đó, không thì hàng đang đọc.
+pub(crate) fn holds(
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &LayoutInput<'_>,
+    shown: Option<&WidgetId>,
+) -> Vec<(WidgetId, Hold)> {
+    let lists = layout.row_grids().iter().filter_map(|(id, _)| {
+        let (state, place) = runtime.virtual_state(id).zip(place(layout, id))?;
+        let grid = &state.grid;
+        let active = state
+            .active
+            .filter(|&at| at < grid.total && shown == Some(id) && runtime.focused() == Some(id));
+        let area = place.area?;
+        let scroll = area.scroll?;
+        let stored = runtime.scroll_offset(&area.id)?;
+        if active.is_none() && scroll.max_offset > 0.0 && stored >= scroll.max_offset {
+            return Some((area.id.clone(), Hold::End));
+        }
+        let row = active.or_else(|| {
+            let span = span(layout, place.list, runtime, input)?;
+            reading_row(grid, &state.rows, span, input.scale_factor)
+        })?;
+        place.hold(state, (row, row), runtime, input.scale_factor)
+    });
+    lists.collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -326,7 +685,12 @@ fn build_rows<Msg>(
         if row.is_selected() {
             selected = selected.or(Some(index));
         }
-        let row = list::entry(row.into_entry());
+        let row = match row {
+            VirtualRow::Content { key, content } => {
+                list::entry(ListEntry::Content(key)).with_child(*content)
+            }
+            row => list::entry(row.into_entry()),
+        };
         rows.push(if disabled { disabled_tree(row) } else { row });
     }
     debug_assert!(
@@ -416,7 +780,7 @@ impl<Msg: Clone> RowSource<Msg> for VirtualRows<'_, Msg> {
         let row = self.list.row.call(at);
         let header = match &row {
             VirtualRow::Item { header, .. } => *header,
-            VirtualRow::Header(_) | VirtualRow::Cells(_) => None,
+            VirtualRow::Header(_) | VirtualRow::Cells(_) | VirtualRow::Content { .. } => None,
         };
         let entry: ListEntry<Msg> = row.into_entry();
         let mut facts = EntryFacts::from(&entry);

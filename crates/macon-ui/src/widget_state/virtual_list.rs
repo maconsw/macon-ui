@@ -10,7 +10,7 @@ use crate::components::kinds::virtual_list::RowGrid;
 pub(crate) struct VirtualState {
     /// Chỉ số của các hàng đang có node: con thứ `k` của danh sách là hàng `rows.start + k`.
     pub rows: Range<usize>,
-    /// Lưới hàng của lần áp gần nhất.
+    /// Lưới hàng của lần áp gần nhất; danh sách đo chiều cao thì gồm cả số đo của lượt layout gần nhất.
     pub grid: RowGrid,
     /// Chỉ số của hàng mà `WidgetState::active_item` trỏ tới, do lần chốt khung, phím hay lần nhấn gần nhất ghi. Dữ liệu
     /// đổi thì nó có thể lệch; `dispatch::settle_active` kiểm lại bằng khoá ở mỗi khung.
