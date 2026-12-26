@@ -57,6 +57,9 @@ pub struct WidgetState {
     /// Vòng focus của widget đang focus có được vẽ không, theo cách focus tới nó và phím đã bấm sau đó (`dispatch`, mục "Vòng
     /// focus"); `false` khi không focus. Chỉ `UiRuntime::set_focus` và `UiRuntime::show_focus_ring` đổi nó (H5).
     pub(crate) focus_visible: bool,
+    /// Vùng cuộn: vị trí so với cuối nội dung, và giá trị đã báo cho app (mục "Bám cuối" của `widgets::scroll`). Chỉ
+    /// `UiRuntime::set_end` đổi nó (H5).
+    pub(crate) end: scroll::EndState,
 }
 
 /// Khoá của lần đưa con trỏ vào tầm nhìn: con trỏ, điểm neo, độ dài chuỗi đã chốt, vị trí con trỏ trong preedit.

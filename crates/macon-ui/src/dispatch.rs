@@ -404,7 +404,7 @@ use crate::shortcuts::KeyChord;
 use crate::text_edit::Preedit;
 use crate::themes::Theme;
 use crate::widget_state::canvas::{ClickStep, ClickTimers, CountOn, Life};
-use crate::widget_state::scroll::ScrollIntent;
+use crate::widget_state::scroll::{EndState, ScrollIntent};
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, ime_area_absolute, translate};
 use crate::widgets::list::{self, EntryFacts, ListKey, RowSource};
 use crate::widgets::scroll;
@@ -597,6 +597,8 @@ pub(crate) struct InputNode<Msg> {
     on_context_menu: Option<Callback<Point, Msg>>,
     /// Chữ của chú thích ([`tooltip`]).
     tooltip: Option<Arc<str>>,
+    /// Vùng cuộn: đăng ký của `Element::on_end_change` ([`end_changes`]).
+    on_end_change: Option<Callback<bool, Msg>>,
 }
 
 /// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
@@ -865,6 +867,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 down_activates: element.down_activates(),
                 on_context_menu: element.context_menu().cloned(),
                 tooltip: element.tooltip_text().cloned(),
+                on_end_change: element.end_change().cloned(),
             });
         }
         let len = nodes.len();
@@ -2888,13 +2891,34 @@ fn scroll_to<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, offset: f32) ->
     if offset.is_nan() {
         return false;
     }
-    let changed = env
-        .runtime
-        .set_scroll_offset(&node.id, offset.clamp(0.0, info.max_offset));
+    let max = info.max_offset;
+    let from = stored_offset(env.runtime, &node.id).clamp(0.0, max);
+    let to = offset.clamp(0.0, max);
+    let changed = env.runtime.set_scroll_offset(&node.id, to);
     if changed {
+        let end = env.runtime.end(&node.id).moved(from, to, max);
+        env.runtime.set_end(&node.id, end);
         env.host.request_redraw();
     }
     changed
+}
+
+/// Sau một khung: thông điệp `Element::on_end_change` của các vùng cuộn mà "đang ở cuối" khác lần báo trước (hay chưa báo lần
+/// nào), theo thứ tự cây, và ghi nhận là đã báo.
+pub(crate) fn end_changes<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) -> Vec<Msg> {
+    let mut messages = Vec::new();
+    for node in &index.nodes {
+        let (Some(report), Some(_)) = (&node.on_end_change, node.scroll) else {
+            continue;
+        };
+        let end = runtime.end(&node.id);
+        let reported = Some(!end.away);
+        if end.reported != reported {
+            runtime.set_end(&node.id, EndState { reported, ..end });
+            messages.push(report.call(!end.away));
+        }
+    }
+    messages
 }
 
 /// Cuộn `node` thêm `delta` dp (dương: xuống cuối nội dung) từ độ lệch hiện tại đã kẹp. `true` nếu có đổi.
@@ -4500,6 +4524,7 @@ mod tests {
             down_activates: false,
             on_context_menu: None,
             tooltip: None,
+            on_end_change: None,
         }
     }
 

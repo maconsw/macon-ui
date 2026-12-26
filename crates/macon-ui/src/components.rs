@@ -443,6 +443,8 @@ pub struct Element<Msg> {
     /// Nút: ↓ kích hoạt như Enter (`Select::button`).
     down_activates: bool,
     tooltip: Option<Arc<str>>,
+    /// Vùng cuộn: báo cho app khi vị trí "đang ở cuối" đổi.
+    on_end_change: Option<Callback<bool, Msg>>,
 }
 
 impl<Msg> Element<Msg> {
@@ -459,6 +461,7 @@ impl<Msg> Element<Msg> {
             on_context_menu: None,
             down_activates: false,
             tooltip: None,
+            on_end_change: None,
         }
     }
 
@@ -655,6 +658,60 @@ impl<Msg> Element<Msg> {
     pub fn max_size(mut self, s: Size) -> Self {
         self.layout.max = s;
         self
+    }
+
+    /// Experimental: Makes a [`scroll_view`](Self::scroll_view) or [`scroll_row`](Self::scroll_row) stay at its end while
+    /// its content grows, for a chat or a log; default `false`. Other kinds ignore it. A list, a virtual list or a table
+    /// scrolls in the scroll area around it, so set it there.
+    ///
+    /// - The area starts at the end, and stays there when the content grows or shrinks or the area changes size.
+    /// - It stops as soon as the user scrolls back, by any distance: wheel, touchpad, scroll bar or keys. The content they
+    ///   are reading then does not move when more is added after it. Content added or resized **before** it still moves it.
+    /// - It resumes when the user returns to the end, when everything fits, or on
+    ///   [`UiCx::scroll_to_end`](crate::app::UiCx::scroll_to_end).
+    /// - Scrolling back to show a widget (Tab, `UiCx::focus`, `UiCx::scroll_into_view`, typing in a text input) stops it
+    ///   too.
+    ///
+    /// Turning it on while the area is not at the end does not move it, so an application may set it only while a reply
+    /// is being written. Use [`on_end_change`](Self::on_end_change) to show a "jump to latest" button.
+    ///
+    /// ```
+    /// use macon_ui::components::Element;
+    /// use macon_ui::layouts::Length;
+    /// #[derive(Clone)]
+    /// enum Msg {
+    ///     AtEnd(bool),
+    /// }
+    /// let lines = vec![Element::label("Hello")];
+    /// let chat = Element::scroll_view(lines)
+    ///     .with_key("chat")
+    ///     .height(Length::Fill(1.0))
+    ///     .follow_end(true)
+    ///     .on_end_change(Msg::AtEnd);
+    /// assert!(chat.layout_props().follow_end);
+    /// ```
+    #[must_use]
+    pub fn follow_end(mut self, yes: bool) -> Self {
+        self.layout.follow_end = yes;
+        self
+    }
+
+    /// Experimental: Message for when a scroll area reaches or leaves its end, whether or not it
+    /// [follows the end](Self::follow_end). `f` receives `true` at the end (also when everything fits), `false` when there
+    /// is more to see after the visible part.
+    ///
+    /// It is sent once after the first frame of the area, then after each frame in which the value changed. Keep the value
+    /// in the application and show a "jump to latest" button while it is `false`; that button calls
+    /// [`UiCx::scroll_to_end`](crate::app::UiCx::scroll_to_end).
+    #[must_use]
+    pub fn on_end_change(mut self, f: impl Fn(bool) -> Msg + Send + Sync + 'static) -> Self {
+        self.on_end_change = Some(Callback::new(f));
+        self
+    }
+
+    /// Đăng ký của [`Element::on_end_change`], nếu có.
+    pub(crate) fn end_change(&self) -> Option<&Callback<bool, Msg>> {
+        self.on_end_change.as_ref()
     }
 
     /// Padding đã được đặt tường minh bằng [`Element::padding`] (layout dùng để biết khi nào thay padding
@@ -996,6 +1053,7 @@ mod tests {
             on_context_menu: _,
             down_activates: _,
             tooltip: _,
+            on_end_change: _,
         } = Element::<Msg>::label("x");
     }
 
