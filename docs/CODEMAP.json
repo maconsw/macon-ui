@@ -1182,7 +1182,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -3566,7 +3566,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -5564,7 +5564,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -6946,7 +6946,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -8318,7 +8318,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -9984,7 +9984,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -12738,35 +12738,35 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 766,
+          "line": 787,
           "methods": [
             {
               "class": "production",
-              "line": 767,
+              "line": 788,
               "name": "len",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 771,
+              "line": 792,
               "name": "key",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 775,
+              "line": 796,
               "name": "facts",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 794,
+              "line": 815,
               "name": "position",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 816,
+              "line": 837,
               "name": "first_selected",
               "vis": ""
             }
@@ -13089,7 +13089,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -13300,7 +13300,7 @@
         },
         {
           "class": "production",
-          "line": 766,
+          "line": 787,
           "path": "src/widgets/virtual_list.rs",
           "type": "VirtualRows"
         }
@@ -14481,7 +14481,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           },
           {
             "file": "tests/virtual_list.rs",
@@ -15147,7 +15147,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           }
         ],
         "unit": 0
@@ -16450,35 +16450,35 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 766,
+          "line": 787,
           "methods": [
             {
               "class": "production",
-              "line": 767,
+              "line": 788,
               "name": "len",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 771,
+              "line": 792,
               "name": "key",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 775,
+              "line": 796,
               "name": "facts",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 794,
+              "line": 815,
               "name": "position",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 816,
+              "line": 837,
               "name": "first_selected",
               "vis": ""
             }
@@ -16560,7 +16560,7 @@
           {
             "file": "tests/variable_list.rs",
             "match": "import",
-            "tests": 32
+            "tests": 38
           }
         ],
         "unit": 0

@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 84 tệp test tích hợp (1705 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 84 tệp test tích hợp (1711 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -132,7 +132,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Measuring` (`src/widgets/list.rs:1102`), `Reading` (`src/widgets/list.rs:1126`)
 - `RowSource` (`widgets`, `src/widgets/list.rs:397`, `pub(crate)`)
   - `fn`: `len` L399, `key` L401, `facts` L403, `position` L405, `first_selected` L407
-  - Cài đặt: `Vec` (`src/widgets/list.rs:411`), `VirtualRows` (`src/widgets/virtual_list.rs:766`)
+  - Cài đặt: `Vec` (`src/widgets/list.rs:411`), `VirtualRows` (`src/widgets/virtual_list.rs:787`)
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
   - Cài đặt: `HostMeasure` (`src/app.rs:622`), `HostText` (`src/app.rs:656`), `Context` (`src/host.rs:261`), `UiHost + '_` (`src/host.rs:269`), `TextSystem` (`src/host.rs:275`), `FixedAdvanceMeasure` (`src/layouts.rs:115`), `PlainText` (`src/layouts/rich.rs:30`), `FakeHost` (`src/testing/host.rs:366`)
@@ -223,7 +223,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
 
 ## callback
@@ -419,7 +419,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `tooltip.rs` (theo import; 15 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -603,7 +603,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `tooltip.rs` (theo import; 15 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -777,7 +777,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `tooltip.rs` (theo import; 15 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -966,7 +966,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `tooltip.rs` (theo import; 15 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1144,7 +1144,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `tooltip.rs` (theo import; 15 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1357,7 +1357,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1105`): `default`
   - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:190`): `fmt`
   - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:200`): (không có `fn`)
-  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:766`): `len`, `key`, `facts`, `position`, `first_selected`
+  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:787`): `len`, `key`, `facts`, `position`, `first_selected`
 - Phụ thuộc: `components`, `dock_model`, `host`, `icons`, `id`, `layout_types`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`
 - Test đơn vị trong module (`#[test]`): 109
@@ -1423,7 +1423,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `tooltip.rs` (theo import; 15 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1550,7 +1550,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_input.rs` (theo import; 55 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1676,7 +1676,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `rich_text.rs` (theo tên; 41 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
 
 ## widgets::scroll
 
@@ -1888,7 +1888,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `impl Trait for Type`:
   - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:190`): `fmt`
   - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:200`): (không có `fn`)
-  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:766`): `len`, `key`, `facts`, `position`, `first_selected`
+  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:787`): `len`, `key`, `facts`, `position`, `first_selected`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `virtual_list.rs` (theo tên; 55 test)
@@ -1904,7 +1904,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `variable_list.rs` (theo import; 32 test)
+  - `variable_list.rs` (theo import; 38 test)
 
 ## Ví dụ (`examples/`)
 

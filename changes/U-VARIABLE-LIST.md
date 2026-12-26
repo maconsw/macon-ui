@@ -48,6 +48,7 @@ App không đo gì và không báo gì khi một tin đổi chiều cao. Khoá p
 - **Bảng chiều cao là cây Fenwick** (12 byte mỗi hàng): tìm hàng theo toạ độ và ngược lại O(log n). Khung có số đo mới chép bảng (nhanh,
   liền khối) để layout không phải sửa state; khung không có số đo mới thì không.
 - **Tìm lại hàng bằng khoá**: thử chỉ số cũ, chỉ số cũ cộng số hàng vừa thêm, `index_of`, rồi mới quét. Nạp thêm ở đầu hay ở cuối không quét.
+  Hàng kế chỉ thay hàng đang đọc khi biết chắc hàng đó đã mất, nên xoá đúng hàng đang đọc mà không có `index_of` thì quét một lần.
 - **Vùng cuộn thường không có `follow_end` giữ hành vi cũ**: đổi mặc định của mọi vùng cuộn là đổi hành vi ngoài phạm vi issue.
 
 ## Thời gian
@@ -82,3 +83,6 @@ Cột "thêm ở đầu" gồm cả việc giải phóng dữ liệu cũ của a
 - Test được viết trước mã: trên bản khung API (Estimated chạy như Fixed) 24 trên 27 test đỏ; một test trong đó đỏ vì lỗi của chính test, đã sửa trước
   khi viết mã. Mô hình ngẫu nhiên tìm ra hai lỗi trong lúc cài: neo vào hàng vừa khuất ở mép trên, và hàng co lại kéo cả phần dưới lên.
 - `components/kinds/virtual_list.rs`: bảng Fenwick so với phép cộng thẳng.
+- Vòng soát đối kháng tìm ra và sửa ba lỗi, mỗi lỗi có test đỏ trên bản trước: một khung vừa chèn phía trên vừa thêm hay xoá phía dưới thì
+  neo nhầm hàng; hai danh sách trong một vùng cuộn thì danh sách đã khuất giành chỗ giữ; tỉ lệ lẻ và độ lệch rơi đúng nửa pixel thì chỗ đọc
+  dời một pixel. Mô hình ngẫu nhiên nay đổi dữ liệu một tới ba chỗ trong một khung, có và không có `index_of`.

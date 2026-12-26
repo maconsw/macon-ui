@@ -54,7 +54,9 @@ struct App {
     follow: bool,
     /// Chiều cao của khối đứng trên danh sách, trong cùng vùng cuộn.
     lead: f32,
+    /// Bề rộng của vùng cuộn; vô cực: bằng cửa sổ.
     width: f32,
+    index_of: bool,
     log: Vec<Msg>,
 }
 
@@ -74,6 +76,7 @@ fn app(items: Vec<Item>) -> App {
         follow: false,
         lead: 0.0,
         width: 200.0,
+        index_of: false,
         log: Vec::new(),
     }
 }
@@ -107,7 +110,7 @@ impl Ui for App {
 
     fn view(&self) -> Element<Msg> {
         let (keys, rows) = (Arc::clone(&self.items), Arc::clone(&self.items));
-        let list = VirtualList::new(
+        let mut list = VirtualList::new(
             rows.len(),
             self.height,
             move |i| format!("m{}", keys[i].0).into(),
@@ -124,13 +127,24 @@ impl Ui for App {
                 VirtualRow::content(format!("m{id}"), content)
             },
         );
+        if self.index_of {
+            let items = Arc::clone(&self.items);
+            list = list.index_of(move |key| {
+                let mut ids = items.iter().map(|item| format!("m{}", item.0));
+                ids.position(|id| id == key.as_str())
+            });
+        }
         let lead = Element::column(vec![])
             .height(Length::Fixed(self.lead))
             .with_key("lead");
         let area = Element::scroll_view(vec![lead, Element::virtual_list(list).with_key("list")])
             .with_key("area")
             .follow_end(self.follow)
-            .width(Length::Fixed(self.width))
+            .width(if self.width.is_finite() {
+                Length::Fixed(self.width)
+            } else {
+                Length::Fill(1.0)
+            })
             .height(Length::Fixed(VIEW));
         Element::column(vec![area])
     }
@@ -495,6 +509,191 @@ fn scrolling_through_unmeasured_rows_moves_by_exactly_the_wheel_step() {
     }
 }
 
+/// Nhiều thay đổi trong một khung: hàng còn node khác tình cờ đứng yên chỉ số thì không được thay hàng đang đọc.
+#[test]
+fn changes_on_both_sides_in_one_frame_do_not_move_the_reader() {
+    for index_of in [false, true] {
+        for case in 0..4 {
+            let mut h = start(App {
+                index_of,
+                ..app(tall(500..600))
+            });
+            wheel(&mut h, -1_005.0);
+            let before = seen(&h);
+            let mut items = tall(500..600);
+            let first = (before[0].0 - 500) as usize;
+            let below = first + before.len();
+            match case {
+                // Số hàng không đổi: chèn ngay trên, xoá ngay dưới.
+                0 => drop(items.drain(below..below + 1)),
+                1 => items.push((900, Body::Tall(70.0))),
+                2 => drop(items.pop()),
+                _ => items.truncate(below + 1),
+            }
+            items.splice(first..first, tall(700..703));
+            post(&mut h, Msg::Set(items));
+            assert_eq!(seen(&h), before, "ca {case}, index_of {index_of}");
+        }
+    }
+}
+
+/// Lịch sử có giới hạn: mỗi tin mới đẩy tin cũ nhất ra, và chỉ tìm quanh chỗ cũ.
+#[test]
+fn a_history_with_a_limit_does_not_move_the_reader() {
+    let mut h = start(app(tall(0..10_000)));
+    wheel(&mut h, -3_005.0);
+    // Hàng hoạt động ban đầu là hàng đầu, sắp bị xoá: danh sách sẽ quét để tìm nó.
+    h.click_at(INSIDE);
+    let before = seen(&h);
+    for from in 1..20 {
+        post(&mut h, Msg::Set(tall(from..10_000 + from)));
+        assert_eq!(seen(&h), before);
+        assert!(stats(&h).key_of_calls < 200, "{}", stats(&h).key_of_calls);
+    }
+}
+
+/// Đổi cỡ cửa sổ thật (không qua thông điệp của app).
+#[test]
+fn resizing_the_window_keeps_the_first_visible_row_in_place() {
+    let text = |id: u32| Body::Text(vec!["word"; 5 + (id * 7 % 40) as usize].join(" "));
+    let mut h = start(App {
+        width: f32::INFINITY,
+        ..app((0..300).map(|id| (id, text(id))).collect())
+    });
+    wheel(&mut h, -3_000.0);
+    let (id, y, _) = seen(&h)[0];
+    let tall = rect(&h, id).size.height;
+    for width in [700.0, 160.0, 450.0, 300.0] {
+        h.send(PlatformEvent::Resized {
+            size: Size::new(width, 300.0),
+            scale_factor: 1.0,
+        });
+        check(&h);
+        let row = rect(&h, id);
+        let bottom = row.origin.y + row.size.height;
+        assert!(row.origin.y == y || bottom == 0.0, "rộng {width}: {row:?}");
+    }
+    assert_eq!(rect(&h, id).size.height, tall);
+}
+
+/// Tỉ lệ lẻ: hàng nằm trên lưới pixel nên chỗ đọc không trôi sau nhiều lần nạp thêm.
+#[test]
+fn the_reader_does_not_drift_at_fractional_scales() {
+    for scale in [1.25, 1.5, 1.75] {
+        let odd = |ids: std::ops::Range<u32>| -> Vec<Item> {
+            let height = |id: u32| 20.3 + (id * 37 % 101) as f32 * 0.77;
+            ids.map(|id| (id, Body::Tall(height(id)))).collect()
+        };
+        let mut h = Harness::builder(app(odd(5_000..5_200)), VIEWPORT)
+            .scale(scale)
+            .start();
+        for _ in 0..20 {
+            h.send(PlatformEvent::Scroll {
+                delta: ScrollDelta::Points { x: 0.0, y: -33.3 },
+                position: INSIDE,
+            });
+        }
+        let before = seen(&h);
+        for k in 1..=100 {
+            h.post([Msg::Set(odd(5_000 - 40 * k..5_200))]);
+        }
+        let after = seen(&h);
+        assert_eq!(after.len(), before.len());
+        for (old, new) in before.iter().zip(&after) {
+            assert_eq!(old.0, new.0);
+            assert!((old.1 - new.1).abs() < 0.02, "{scale}: {old:?} {new:?}");
+        }
+    }
+}
+
+/// Khoá trùng là lỗi của app: khung đó bị bỏ và lỗi được báo; dữ liệu đúng trở lại thì chạy tiếp.
+#[test]
+fn duplicate_keys_are_reported_and_the_list_recovers() {
+    let mut h = reading();
+    let before = seen(&h);
+    let good = tall(500..600);
+    let mut bad = good.clone();
+    let at = (before[0].0 - 500) as usize;
+    bad[at + 1].0 = bad[at].0;
+    h.post([Msg::Set(bad)]);
+    assert!(h.ui_app().last_error().is_some());
+    post(&mut h, Msg::Set(good.clone()));
+    assert_eq!(seen(&h), before);
+    // Hai hàng trùng khoá ở xa nhau: hàng gần chỗ cũ được giữ.
+    let mut far = good;
+    far[95].0 = far[at].0;
+    far.splice(0..0, tall(700..720));
+    h.post([Msg::Set(far)]);
+    assert_eq!(h.ui_app().last_error(), None);
+    assert_eq!(top(&h, before[0].0), before[0].1);
+}
+
+struct TwoLists {
+    lists: [(u32, u32); 2],
+}
+
+impl Ui for TwoLists {
+    type Msg = [(u32, u32); 2];
+
+    fn update(&mut self, lists: Self::Msg) {
+        self.lists = lists;
+    }
+
+    fn view(&self) -> Element<Self::Msg> {
+        let list = |k: usize| {
+            let (from, to) = self.lists[k];
+            let list = VirtualList::new(
+                (to - from) as usize,
+                RowHeight::Estimated(ESTIMATE),
+                move |i| format!("m{}", from + i as u32).into(),
+                move |i| {
+                    let id = from + i as u32;
+                    let content = Element::column(vec![]).height(Length::Fixed(height_of(id)));
+                    VirtualRow::content(format!("m{id}"), content)
+                },
+            );
+            Element::virtual_list(list).with_key(["one", "two"][k])
+        };
+        let area = Element::scroll_view(vec![list(0), list(1)])
+            .with_key("area")
+            .width(Length::Fixed(200.0))
+            .height(Length::Fixed(VIEW));
+        Element::column(vec![area])
+    }
+}
+
+/// Hai danh sách trong một vùng cuộn: danh sách đã khuất phía trên không giành chỗ của danh sách đang đọc.
+#[test]
+fn the_list_that_is_visible_keeps_its_place_when_another_one_is_above_it() {
+    let lists = [(100, 110), (500, 600)];
+    let mut h = Harness::new(TwoLists { lists }, VIEWPORT);
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points {
+            x: 0.0,
+            y: -2_005.0,
+        },
+        position: INSIDE,
+    });
+    let tops = |h: &Harness<TwoLists>| -> Vec<(u32, f32)> {
+        let list = WidgetId::from_keys(["area", "two"]);
+        let row = |id: u32| h.rect_of(&list.keyed_child(format!("m{id}").into()));
+        let rows = (300..700).filter_map(|id| Some((id, row(id)?)));
+        rows.filter(|(_, r)| r.origin.y < VIEW && r.origin.y + r.size.height > 0.0)
+            .map(|(id, r)| (id, r.origin.y))
+            .collect()
+    };
+    let before = tops(&h);
+    assert!(before.len() > 1 && before[0].0 > 500, "{before:?}");
+    for lists in [
+        [(100, 110), (450, 600)],
+        [(80, 110), (450, 600)],
+        [(80, 115), (400, 600)],
+    ] {
+        h.post([lists]);
+        assert_eq!(tops(&h), before, "{lists:?}");
+    }
+}
+
 // ---- Bám cuối, nhảy, bàn phím ----
 
 #[test]
@@ -657,6 +856,28 @@ impl Rng {
     }
 }
 
+/// Thêm ở đầu, chèn, xoá hay đổi chiều cao; không bao giờ xoá hết.
+fn edit(items: &mut Vec<Item>, rng: &mut Rng, fresh: &mut impl FnMut(&mut Rng) -> Item) {
+    let at = rng.below(items.len());
+    match rng.below(4) {
+        0 => {
+            let more: Vec<Item> = (0..1 + rng.below(60)).map(|_| fresh(rng)).collect();
+            items.splice(0..0, more);
+        }
+        1 => {
+            let more: Vec<Item> = (0..1 + rng.below(5)).map(|_| fresh(rng)).collect();
+            items.splice(at..at, more);
+        }
+        2 => {
+            let to = (at + 1 + rng.below(6)).min(items.len());
+            if to - at < items.len() {
+                items.drain(at..to);
+            }
+        }
+        _ => items[at].1 = Body::Tall(1.0 + rng.below(160) as f32),
+    }
+}
+
 /// Sau mỗi thao tác: vùng nhìn phủ kín bằng hàng cao đúng (`check`); thao tác dữ liệu không dời hàng đầu tiên còn lại, con
 /// lăn dời đúng quãng của nó. Chỉ khi vùng cuộn chạm đầu hay cuối thì chỗ đọc mới được phép dời.
 #[test]
@@ -666,7 +887,10 @@ fn random_edits_and_scrolls_never_move_the_reader() {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut next = 1_000;
         let mut items: Vec<Item> = tall(0..(20 + 50 * seed as u32 % 700));
-        let mut h = start(app(items.clone()));
+        let mut h = start(App {
+            index_of: seed % 2 == 0,
+            ..app(items.clone())
+        });
         for step in 0..60 {
             let before = seen(&h);
             let mut by = 0.0;
@@ -674,33 +898,17 @@ fn random_edits_and_scrolls_never_move_the_reader() {
                 next += 1;
                 (next, Body::Tall(1.0 + rng.below(160) as f32))
             };
+            // Một lần cuộn, hay một tới ba thay đổi dữ liệu trong cùng một khung.
+            let edits = 1 + rng.below(3);
             match rng.below(7) {
                 0..=2 => {
                     by = rng.below(400) as f32 - 200.0;
                     wheel(&mut h, by);
                 }
-                3 => {
-                    let more: Vec<Item> = (0..1 + rng.below(60)).map(|_| fresh(&mut rng)).collect();
-                    items.splice(0..0, more);
-                    post(&mut h, Msg::Set(items.clone()));
-                }
-                4 => {
-                    let at = rng.below(items.len() + 1);
-                    let more: Vec<Item> = (0..1 + rng.below(5)).map(|_| fresh(&mut rng)).collect();
-                    items.splice(at..at, more);
-                    post(&mut h, Msg::Set(items.clone()));
-                }
-                5 => {
-                    let at = rng.below(items.len());
-                    let to = (at + 1 + rng.below(6)).min(items.len());
-                    if to - at < items.len() {
-                        items.drain(at..to);
-                    }
-                    post(&mut h, Msg::Set(items.clone()));
-                }
                 _ => {
-                    let at = rng.below(items.len());
-                    items[at].1 = Body::Tall(1.0 + rng.below(160) as f32);
+                    for _ in 0..edits {
+                        edit(&mut items, &mut rng, &mut fresh);
+                    }
                     post(&mut h, Msg::Set(items.clone()));
                 }
             }
@@ -718,8 +926,8 @@ fn random_edits_and_scrolls_never_move_the_reader() {
             } else {
                 // Hàng chỉ còn thấy phần cuối mà co lại thì vừa khuất hẳn, không đi xa hơn.
                 let shrunk = |old: &(u32, f32, f32)| {
-                    let row = rect(&h, old.0);
-                    old.1 < 0.0 && row.origin.y + row.size.height == 0.0
+                    let row = h.rect_of(&row_id(old.0));
+                    old.1 < 0.0 && row.is_some_and(|row| row.origin.y + row.size.height == 0.0)
                 };
                 let lost = before.iter().find(kept).is_some_and(|old| !shrunk(old));
                 assert!(

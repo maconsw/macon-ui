@@ -103,9 +103,9 @@
 //! - **What the user is reading does not move** when rows above are added, removed, measured or change height: the first
 //!   visible row keeps its place, found again by its key, so keys must stay with the data and not be the index. The
 //!   details are in [`crate::widgets::scroll`], "Keeping the reading position".
-//! - Rows can be added at the start, at the end or in between. When they arrive at several places at once, or without
-//!   [`VirtualList::index_of`], finding the row again can take a scan of `key_of` (at most `row count` calls in one frame).
-//!   Rows added only at the start or only at the end need no scan.
+//! - Rows can be added at the start, at the end or in between. Without [`VirtualList::index_of`], finding the row again
+//!   can take a scan of `key_of` (at most `row count` calls in one frame) when rows change at several places at once or the
+//!   row itself was removed. Rows added only at the start or only at the end need no scan.
 //! - Building, layout and drawing cost time for the visible rows only. The heights take 12 bytes per row; a frame that
 //!   measures a new height copies them, and rows added at the start rebuild them.
 //!
@@ -223,6 +223,9 @@ pub(crate) struct Plan {
     pub windows: Vec<Window>,
     /// Chỗ đang đọc của các vùng cuộn chứa chúng, cho các lượt layout của khung.
     pub holds: Vec<(WidgetId, Hold)>,
+    /// Như `holds`, của các danh sách đã khuất hẳn phía trên: chỉ dùng khi không danh sách nào trong vùng còn thấy được, nên
+    /// [`predict`] nối vào sau `holds`.
+    past: Vec<(WidgetId, Hold)>,
     /// Số lời gọi closure đã làm để tìm lại hàng đang đọc.
     pub calls: VirtualCalls,
 }
@@ -261,6 +264,7 @@ pub(crate) fn predict<Msg>(
             shift,
         });
     });
+    plan.holds.append(&mut plan.past);
     plan
 }
 
@@ -451,7 +455,7 @@ impl Place<'_> {
         let hold = Hold::At {
             target: self.list.id.clone(),
             row: Some(now),
-            y: y + scroll::pending_shift(runtime, area),
+            y: y + scroll::pending_shift(runtime, area, scale),
             tail: built.contains(&row),
         };
         Some((area.id.clone(), hold))
@@ -533,7 +537,11 @@ fn follow_rows<Msg>(
         grid.top(grid.total) - old.top(old.total)
     } else {
         let hold = place.hold(state, held, runtime, input.scale_factor);
-        plan.holds.extend(hold);
+        if reading == old.total {
+            plan.past.extend(hold);
+        } else {
+            plan.holds.extend(hold);
+        }
         grid.top(held.1) - old.top(held.0)
     };
     let seen = grid.rows_between(top + by, bottom + by);
@@ -543,6 +551,9 @@ fn follow_rows<Msg>(
 /// Tìm lại một trong các hàng `rows` (chỉ số cũ, khoá; hàng cần nhất trước) trong dữ liệu mới có `total` hàng, `before` là số hàng cũ:
 /// (chỉ số cũ, chỉ số mới). Thử chỗ cũ và chỗ cũ dời theo số hàng thêm bớt (nạp thêm ở đầu), rồi `index_of`, rồi mới quét `key_of` từ
 /// chỗ cũ ra hai phía.
+///
+/// Hàng sau chỉ được nhận khi biết chắc các hàng trước nó đã mất (`index_of` trả `None`, hay đã quét hết): khi một khung đổi ở nhiều
+/// chỗ, hàng sau có thể tình cờ đứng yên chỉ số trong khi hàng đang đọc đã dời.
 fn locate<Msg>(
     list: &VirtualList<Msg>,
     total: usize,
@@ -557,6 +568,7 @@ fn locate<Msg>(
         }
     };
     let grown = total.wrapping_sub(before).cast_signed();
+    let mut gone = 0;
     for &(old, key) in rows {
         if is_at(key, old) {
             return Some((old, old));
@@ -565,15 +577,16 @@ fn locate<Msg>(
         if let Some(moved) = moved.filter(|&at| is_at(key, at)) {
             return Some((old, moved));
         }
-    }
-    if let Some(index_of) = &list.index_of {
-        for &(old, key) in rows {
-            if let Some(at) = index_of.call(key.clone())
-                && is_at(key, at)
-            {
-                return Some((old, at));
-            }
+        match list.index_of.as_ref().map(|find| find.call(key.clone())) {
+            Some(Some(at)) if is_at(key, at) => return Some((old, at)),
+            // Hàng này đã mất: tới hàng kế.
+            Some(None) => gone += 1,
+            // Không có `index_of`, hay nó trả sai chỗ.
+            _ => break,
         }
+    }
+    if gone == rows.len() {
+        return None;
     }
     let last = total.checked_sub(1)?;
     let from = rows.first()?.0.min(last);
@@ -599,7 +612,7 @@ fn locate<Msg>(
 
 /// Chỗ phải giữ yên khi `layout` được tính lại trên **cùng dữ liệu** với độ lệch hiện có trong `runtime`, cho mỗi danh sách ảo đo chiều
 /// cao hàng: hàng hoạt động nếu danh sách là `shown` (đích vừa được cuộn vào tầm nhìn) và đang giữ focus, cuối nội dung nếu vùng cuộn
-/// vừa tới đó, không thì hàng đang đọc.
+/// vừa tới đó, không thì hàng đang đọc. Nhiều danh sách trong một vùng: theo thứ tự đó, danh sách đã khuất hẳn phía trên đứng cuối.
 pub(crate) fn holds(
     layout: &LayoutTree,
     runtime: &UiRuntime,
@@ -616,15 +629,23 @@ pub(crate) fn holds(
         let scroll = area.scroll?;
         let stored = runtime.scroll_offset(&area.id)?;
         if active.is_none() && scroll.max_offset > 0.0 && stored >= scroll.max_offset {
-            return Some((area.id.clone(), Hold::End));
+            return Some((0, (area.id.clone(), Hold::End)));
         }
         let row = active.or_else(|| {
             let span = span(layout, place.list, runtime, input)?;
             reading_row(grid, &state.rows, span, input.scale_factor)
         })?;
-        place.hold(state, (row, row), runtime, input.scale_factor)
+        let rank = match active {
+            Some(_) => 0,
+            None if row < grid.total => 1,
+            None => 2,
+        };
+        let hold = place.hold(state, (row, row), runtime, input.scale_factor)?;
+        Some((rank, hold))
     });
-    lists.collect()
+    let mut holds: Vec<(u8, (WidgetId, Hold))> = lists.collect();
+    holds.sort_by_key(|&(rank, _)| rank);
+    holds.into_iter().map(|(_, hold)| hold).collect()
 }
 
 // ---------------------------------------------------------------------------------------------

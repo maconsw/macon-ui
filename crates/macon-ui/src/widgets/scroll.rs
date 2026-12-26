@@ -98,7 +98,8 @@
 //! - **Which areas:** the area around a virtual list with measured rows, always; any other `ScrollView` only when it has
 //!   `Element::follow_end` and has left its end. An area that follows its end stays at the end instead.
 //! - **What is held:** the first visible row of a virtual list, found again by key; otherwise the first visible widget with
-//!   a key. If it is gone, the next visible one.
+//!   a key. If it is gone, the next visible one. With several virtual lists in one area, the first one that is still
+//!   visible counts.
 //! - **At the very top** the area stays at the top unless something was added or removed before the held widget.
 //! - A request to show a widget moves the area first; what is visible after that is held, or the active row it asked for.
 //! - The offset stays within `[0, max_offset]`, so near the ends the content can still move.
@@ -194,12 +195,13 @@ pub(crate) fn settle_ends(runtime: &mut UiRuntime, layout: &LayoutTree) {
 // ---------------------------------------------------------------------------------------------
 
 /// Nội dung của vùng cuộn dọc `area` sẽ dời xuống bao nhiêu so với `layout` khi layout lại với độ lệch **hiện có** trong
-/// runtime (chưa snap). Độ lệch vô cực (`scroll_to_end`) thì tính tới cuối.
-pub(crate) fn pending_shift(runtime: &UiRuntime, area: &LayoutNode) -> f64 {
+/// runtime. Độ lệch đã snap như khi vẽ: chỗ giữ nằm trên lưới pixel, nên một độ lệch rơi đúng giữa hai pixel không bị làm tròn sang
+/// phía kia khi tính lại. Độ lệch vô cực (`scroll_to_end`) thì tính tới cuối.
+pub(crate) fn pending_shift(runtime: &UiRuntime, area: &LayoutNode, scale: f32) -> f64 {
     area.scroll.map_or(0.0, |scroll| {
         let stored = runtime.scroll_offset(&area.id).unwrap_or(0.0);
-        let stored = if stored.is_nan() { 0.0 } else { stored };
-        f64::from(scroll.offset) - f64::from(stored.clamp(0.0, scroll.max_offset))
+        let next = effective_offset(stored, scroll.max_offset, scale);
+        f64::from(scroll.offset) - f64::from(next)
     })
 }
 
@@ -234,15 +236,10 @@ pub(crate) fn hold_content<Msg>(
             continue;
         };
         let node = &layout.nodes()[from];
-        let shift = pending_shift(runtime, node);
+        let shift = pending_shift(runtime, node, scale);
         let top = f64::from(node.content.origin.y);
-        // Thấy hay không thì tính theo độ lệch đã snap, như khi vẽ.
-        let drawn = node.scroll.map_or(0.0, |scroll| {
-            let stored = runtime.scroll_offset(area).unwrap_or(0.0);
-            f64::from(scroll.offset - effective_offset(stored, scroll.max_offset, scale))
-        });
         let place = |id: &WidgetId| tree.widgets().iter().position(|widget| widget.id == *id);
-        let found = readable(layout, from, drawn)
+        let found = readable(layout, from, shift)
             .into_iter()
             .find_map(|at| Some((at, place(&layout.nodes()[at].id)?)));
         let Some((at, now)) = found else {
