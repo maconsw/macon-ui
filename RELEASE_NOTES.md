@@ -4,7 +4,7 @@ macon-ui is in beta (`0.1.0-beta.1`, not published to crates.io); its API change
 
 ## 0.1.0-beta.1 (not released yet)
 
-Built on macon-engine `v0.1.0-beta.1`, with Rust 1.96.0.
+Built on macon-engine `v0.1.0-beta.1`, with Rust 1.101.0.
 
 ### Known limits
 
