@@ -815,8 +815,11 @@ impl<Msg> Element<Msg> {
     /// - While the primary button is held (dragging), pressing the secondary button does not open the menu.
     /// - Keys: the point is the bottom-left corner of the visible part of the focused element (list: of the active
     ///   row).
-    /// - A [`Canvas`] with `on_event` receives the secondary button and the keys itself as before: registrations on it
-    ///   and on its ancestors are not called.
+    /// - A [`Canvas`] with `on_event`: a registration on the canvas itself takes the secondary press, its release and
+    ///   the keys, and the event handler does not see them. Without one, the handler receives them, and registrations
+    ///   on the ancestors are not called. While the canvas holds the pointer (primary button down), the secondary
+    ///   button always goes to the handler. A canvas that needs the button only at times (a terminal whose program
+    ///   reads the mouse) registers only in the `view` calls where it wants the menu.
     #[must_use]
     pub fn on_context_menu(mut self, f: impl Fn(Point) -> Msg + Send + Sync + 'static) -> Self {
         self.on_context_menu = Some(Callback::new(f));
