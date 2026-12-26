@@ -14,7 +14,7 @@ use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
 use crate::engine::graphics::effect::BoxShadow;
 use crate::engine::graphics::path::PathStyle;
-use crate::engine::text::{FontStyle, FontWeight};
+use crate::engine::text::{FontStyle, FontWeight, TextAlign};
 
 mod audit;
 mod harness;
@@ -114,9 +114,13 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     Some(t.style.weight).filter(|w| *w != FontWeight::NORMAL),
                     Some(t.style.style).filter(|s| *s != FontStyle::Normal),
                 );
+                let align = match t.style.align {
+                    TextAlign::Start => String::new(),
+                    other => format!(" align={other:?}"),
+                };
                 let _ = writeln!(
                     out,
-                    "{pad}text {},{} {:?} size={} family={:?} max_w={max_w} color={} spans={}{face}",
+                    "{pad}text {},{} {:?} size={} family={:?} max_w={max_w} color={} spans={}{face}{align}",
                     num(t.origin.x),
                     num(t.origin.y),
                     t.text,
@@ -209,7 +213,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 /// Weight and slant style are printed only when not default, at the end of the line: ` weight=<wght>` then
 /// ` style=<Italic|Oblique>` (on a `span` line: also `Normal`). The `text` line prints them when they differ from
 /// `FontWeight::NORMAL`/`FontStyle::Normal`; a `span` line prints them when the span sets its own value (including the
-/// normal value, since it overrides the style of the whole piece of text).
+/// normal value, since it overrides the style of the whole piece of text). A `text` line whose alignment is not
+/// `TextAlign::Start` ends with ` align=<Left|Center|Right|End>`.
 ///
 /// ```text
 /// rect 0.00,0.00 1280.00x36.00 fill=#1E1E1EFF r=0.00 border=none
@@ -447,6 +452,31 @@ mod tests {
              span 1..2 size=- color=- style=Oblique\n  \
              span 2..3 size=- color=- weight=700\n\
              text 0.00,0.00 \"d\" size=12.00 family=SansSerif max_w=- color=#000000FF spans=0\n"
+        );
+    }
+
+    #[test]
+    fn dump_prints_alignment_only_when_not_default() {
+        let base = TextStyle::new(12.0);
+        let mut list = DisplayList::new();
+        for style in [
+            base,
+            base.with_align(TextAlign::Center),
+            base.with_weight(FontWeight::BOLD)
+                .with_align(TextAlign::End),
+        ] {
+            list.push_text(TextPrimitive::new(
+                Point::new(0.0, 0.0),
+                "a",
+                Color::BLACK,
+                style,
+            ));
+        }
+        let line =
+            "text 0.00,0.00 \"a\" size=12.00 family=SansSerif max_w=- color=#000000FF spans=0";
+        assert_eq!(
+            dump_display_list(&list),
+            format!("{line}\n{line} align=Center\n{line} weight=700 align=End\n")
         );
     }
 

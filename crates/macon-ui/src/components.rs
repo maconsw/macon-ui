@@ -739,7 +739,8 @@ impl<Msg> Element<Msg> {
     /// # Focus ring
     /// The ring is drawn when the focus comes from the keyboard, not after a mouse click or a touch:
     /// - focus that moves (Tab, a click, [`UiCx::focus`](crate::app::UiCx::focus), a modal or menu that opens or closes)
-    ///   shows the ring if the last input was a key press, and before any input;
+    ///   shows the ring if the last input was a key press, and before any input (focus set at startup keeps its ring until
+    ///   the first press of a mouse button or a touch);
     /// - pressing a mouse button hides it; Tab, the arrow keys, Home, End, PageUp and PageDown, and any key the widget
     ///   itself acts on, show it again. Typing, shortcuts, Escape, modifier keys, and keys kept by
     ///   [`key_capture`](Self::key_capture) do not;
@@ -809,8 +810,11 @@ impl<Msg> Element<Msg> {
     /// - While the primary button is held (dragging), pressing the secondary button does not open the menu.
     /// - Keys: the point is the bottom-left corner of the visible part of the focused element (list: of the active
     ///   row).
-    /// - A [`Canvas`] with `on_event` receives the secondary button and the keys itself as before: registrations on it
-    ///   and on its ancestors are not called.
+    /// - A [`Canvas`] with `on_event`: a registration on the canvas itself takes the secondary press, its release and
+    ///   the keys, and the event handler does not see them. Without one, the handler receives them, and registrations
+    ///   on the ancestors are not called. While the canvas holds the pointer (primary button down), the secondary
+    ///   button always goes to the handler. A canvas that needs the button only at times (a terminal whose program
+    ///   reads the mouse) registers only in the `view` calls where it wants the menu.
     #[must_use]
     pub fn on_context_menu(mut self, f: impl Fn(Point) -> Msg + Send + Sync + 'static) -> Self {
         self.on_context_menu = Some(Callback::new(f));

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""In bề mặt API công khai KÈM CHỮ KÝ của một crate từ HTML của rustdoc (chỉ stdlib; rustdoc stable 1.96.0).
+"""In bề mặt API công khai KÈM CHỮ KÝ của một crate từ HTML của rustdoc (chỉ stdlib; đã chạy với rustdoc stable 1.96.0 và 1.101.0).
 
 rustdoc JSON cần nightly nên nguồn là HTML mà `cargo doc --no-deps` đã dựng. Đọc mọi `*.html` dưới thư mục của crate
 (`target/doc/macon_ui`; bỏ `src/`, `static.files/`, `search*`, `settings.html`, `help.html`) và in một dòng cho mỗi:

@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 88 tệp test tích hợp (1745 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 565 `#[test]` trong `src/`, 88 tệp test tích hợp (1750 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -120,13 +120,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `MeasureCaret` (`src/layouts/caret.rs:200`), `CachedMeasureCaret` (`src/layouts/caret.rs:377`), `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:169`, `pub(crate)`)
   - `fn`: `cancel` L171, `arm` L173
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:2169`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:2171`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
 - `LayoutText` (`layouts`, `src/layouts/rich.rs:22`, `pub(crate)`)
   - `fn`: `caret_stops` L24
-  - Cài đặt: `HostText` (`src/app.rs:735`), `PlainText` (`src/layouts/rich.rs:36`)
+  - Cài đặt: `HostText` (`src/app.rs:739`), `PlainText` (`src/layouts/rich.rs:36`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:674`, `pub(crate)`)
   - `fn`: `caret_stops` L676, `text_width` L678
-  - Cài đặt: `HostText` (`src/app.rs:741`)
+  - Cài đặt: `HostText` (`src/app.rs:745`)
 - `RowMeasure` (`widgets`, `src/widgets/list.rs:1077`, `pub(crate)`)
   - `fn`: `with_stops` L1079, `run_width` L1088, `head_width` L1092
   - Cài đặt: `Measuring` (`src/widgets/list.rs:1102`), `Reading` (`src/widgets/list.rs:1126`)
@@ -135,7 +135,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Vec` (`src/widgets/list.rs:411`), `VirtualRows` (`src/widgets/virtual_list.rs:787`)
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
-  - Cài đặt: `HostMeasure` (`src/app.rs:695`), `HostText` (`src/app.rs:729`), `Context` (`src/host.rs:293`), `UiHost + '_` (`src/host.rs:301`), `TextSystem` (`src/host.rs:307`), `FixedAdvanceMeasure` (`src/layouts.rs:115`), `PlainText` (`src/layouts/rich.rs:30`), `FakeHost` (`src/testing/host.rs:374`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:699`), `HostText` (`src/app.rs:733`), `Context` (`src/host.rs:293`), `UiHost + '_` (`src/host.rs:301`), `TextSystem` (`src/host.rs:307`), `FixedAdvanceMeasure` (`src/layouts.rs:115`), `PlainText` (`src/layouts/rich.rs:30`), `FakeHost` (`src/testing/host.rs:374`)
 - `Ui` (`runtime`, `src/runtime.rs:328`, `pub`)
   - `fn`: `update` L333, `view` L336, `theme` L339, `on_message` L344, `on_key` L361, `on_platform_event` L382
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:120`) (test-only), `App` (`src/invalidation_model.rs:421`) (test-only), `Flaky` (`src/invalidation_model.rs:1870`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2346`) (test-only), `Field` (`src/invalidation_model.rs:2424`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2534`) (test-only), `Note` (`src/invalidation_model.rs:2664`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3418`) (test-only), `TableApp` (`src/invalidation_model.rs:3697`) (test-only), `WrapSplit` (`src/invalidation_model.rs:3833`) (test-only), `SpecApp` (`src/retained_model.rs:674`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
@@ -153,26 +153,26 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/app/composition.rs`: Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ, ô chuyển sang che chữ; ui#66).
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `EventScope` L1064, `UiApp` L1160, `UiFrameStats` L539
-  - enum: `UiError` L463
-  - fn: `run` L3142
+  - struct: `EventScope` L1068, `UiApp` L1164, `UiFrameStats` L543
+  - enum: `UiError` L467
+  - fn: `run` L3146
   - `pub use`: `UiCx` L79, `UiHost` L78
 - Phương thức (`impl Type`):
-  - `UiCx` (`src/app.rs:85`): `request_redraw` L88, `request_redraw_after` L95, `set_timer_after` L101, `cancel_timer` L106, `invalidate` L111, `proxy` L116, `exit` L123, `window_command` L131, `system_theme` L140, `load_font` L195, `system_font` L204, `set_generic` L211, `create_texture` L234, `update_texture` L240, `destroy_texture` L256, `max_texture_dimension` L261, `scale_factor` L266, `viewport` L271, `focused` L279, `event_target` L290, `focus` L318, `focus_next` L340, `focus_prev` L345, `scroll_into_view` L374, `scroll_to_end` L387, `blur` L397, `set_ime_cursor_area` L406, `set_clipboard_text` L415, `selected_text` L422, `select_all_text` L429, `request_clipboard_text` L449
-  - `UiApp` (`src/app.rs:1273`): `new` L1279, `with_draw` L1329, `with_focus_escape` L1339, `app` L1345, `app_mut` L1351, `into_app` L1390, `runtime` L1395, `layout` L1400, `click_count` L1406, `interactive_ids` L1414, `view_count` L1431, `frame_stats` L1437, `last_error` L1502, `settle_error` L1510, `handle` L1517, `post` L2144
+  - `UiCx` (`src/app.rs:85`): `request_redraw` L88, `request_redraw_after` L95, `set_timer_after` L101, `cancel_timer` L106, `invalidate` L111, `proxy` L116, `exit` L123, `window_command` L131, `system_theme` L140, `load_font` L195, `system_font` L204, `set_generic` L211, `create_texture` L234, `update_texture` L240, `destroy_texture` L256, `max_texture_dimension` L261, `scale_factor` L266, `viewport` L271, `focused` L279, `event_target` L290, `focus` L322, `focus_next` L344, `focus_prev` L349, `scroll_into_view` L378, `scroll_to_end` L391, `blur` L401, `set_ime_cursor_area` L410, `set_clipboard_text` L419, `selected_text` L426, `select_all_text` L433, `request_clipboard_text` L453
+  - `UiApp` (`src/app.rs:1277`): `new` L1283, `with_draw` L1333, `with_focus_escape` L1343, `app` L1349, `app_mut` L1355, `into_app` L1394, `runtime` L1399, `layout` L1404, `click_count` L1410, `interactive_ids` L1418, `view_count` L1435, `frame_stats` L1441, `last_error` L1506, `settle_error` L1514, `handle` L1521, `post` L2148
 - `impl Trait for Type`:
-  - `fmt::Display for UiError` (`src/app.rs:482`): `fmt`
-  - `std::error::Error for UiError` (`src/app.rs:498`): `source`
-  - `From<ReconcileError> for UiError` (`src/app.rs:510`): `from`
-  - `From<LayoutError> for UiError` (`src/app.rs:516`): `from`
-  - `From<PaintError> for UiError` (`src/app.rs:522`): `from`
-  - `From<VirtualListError> for UiError` (`src/app.rs:528`): `from`
-  - `TextMeasure for HostMeasure` (`src/app.rs:695`): `measure`
-  - `TextMeasure for HostText` (`src/app.rs:729`): `measure`
-  - `LayoutText for HostText` (`src/app.rs:735`): `caret_stops`
-  - `list::RowHost for HostText` (`src/app.rs:741`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:1259`): `fmt`
-  - `App for UiApp` (`src/app.rs:3025`): `event`
+  - `fmt::Display for UiError` (`src/app.rs:486`): `fmt`
+  - `std::error::Error for UiError` (`src/app.rs:502`): `source`
+  - `From<ReconcileError> for UiError` (`src/app.rs:514`): `from`
+  - `From<LayoutError> for UiError` (`src/app.rs:520`): `from`
+  - `From<PaintError> for UiError` (`src/app.rs:526`): `from`
+  - `From<VirtualListError> for UiError` (`src/app.rs:532`): `from`
+  - `TextMeasure for HostMeasure` (`src/app.rs:699`): `measure`
+  - `TextMeasure for HostText` (`src/app.rs:733`): `measure`
+  - `LayoutText for HostText` (`src/app.rs:739`): `caret_stops`
+  - `list::RowHost for HostText` (`src/app.rs:745`): `caret_stops`, `text_width`
+  - `fmt::Debug for UiApp` (`src/app.rs:1263`): `fmt`
+  - `App for UiApp` (`src/app.rs:3029`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 16
@@ -192,12 +192,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock_drag.rs` (theo import; 31 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -298,9 +298,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `ElementKind` (`src/components.rs:220`): `tag` L222
   - `KeyCapture` (`src/components.rs:283`): `with_tab` L306, `with_escape` L313, `with_arrows` L320, `with_enter` L327, `with_page_keys` L334, `with_home_end` L341, `holds` L348
-  - `Element` (`src/components.rs:425`): `new` L427, `label` L451, `button` L456, `panel` L466, `row` L473, `column` L478, `stack` L483, `scroll_view` L500, `scroll_row` L526, `with_key` L532, `with_child` L539, `key` L545, `kind` L550, `tag` L555, `children` L560, `width` L571, `height` L578, `fill` L588, `padding` L597, `gap` L605, `align` L612, `justify` L619, `min_size` L626, `max_size` L633, `follow_end` L672, `clip_children` L697, `on_end_change` L710, `layout_props` L728, `focusable` L757, `focus_ring` L772, `key_capture` L779, `cursor_icon` L787, `on_context_menu` L815, `tooltip` L845, `interaction_props` L857, `text_role` L917, `font_weight` L932, `font_style` L941, `color` L948, `surface` L955, `border` L962, `radius` L969, `elevation` L992, `tone` L999, `wrap` L1006, `disabled` L1019, `style_props` L1052
+  - `Element` (`src/components.rs:425`): `new` L427, `label` L451, `button` L456, `panel` L466, `row` L473, `column` L478, `stack` L483, `scroll_view` L500, `scroll_row` L526, `with_key` L532, `with_child` L539, `key` L545, `kind` L550, `tag` L555, `children` L560, `width` L571, `height` L578, `fill` L588, `padding` L597, `gap` L605, `align` L612, `justify` L619, `min_size` L626, `max_size` L633, `follow_end` L672, `clip_children` L697, `on_end_change` L710, `layout_props` L728, `focusable` L758, `focus_ring` L773, `key_capture` L780, `cursor_icon` L788, `on_context_menu` L819, `tooltip` L849, `interaction_props` L861, `text_role` L921, `font_weight` L936, `font_style` L945, `color` L952, `surface` L959, `border` L966, `radius` L973, `elevation` L996, `tone` L1003, `wrap` L1010, `disabled` L1023, `style_props` L1056
   - `CanvasPaint` (`src/components/kinds/canvas.rs:39`): `text_size` L72
-  - `Canvas` (`src/components/kinds/canvas.rs:215`): `new` L218, `on_event` L233, `focusable` L244, `key_capture` L253, `ime_cursor_area` L261, `cursor` L269, `paint_key` L278
+  - `Canvas` (`src/components/kinds/canvas.rs:215`): `new` L218, `on_event` L237, `focusable` L248, `key_capture` L257, `ime_cursor_area` L265, `cursor` L273, `paint_key` L282
   - `Checkbox` (`src/components/kinds/checkbox.rs:40`): `new` L45, `label` L55, `state` L61
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
   - `Dock` (`src/components/kinds/dock.rs:111`): `new` L118, `min_group` L220, `empty` L227
@@ -365,14 +365,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
   - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -443,25 +443,25 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
   - `src/dispatch/tooltip.rs`: Chú thích ([`Element::tooltip`](crate::components::Element::tooltip)): phần tử nào, và lúc nào thì hiện. Hợp đồng cho app ở `//!` của [`crate::widgets::tooltip`]; chỗ đặt và phần vẽ cũng ở đó.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1449, `InputIndex` L674, `InputNode` L562, `InputState` L1212, `PendingSizes` L3991, `Routed` L1468, `UiTimers` L2068
-  - enum: `Behavior` L445, `CanvasInput` L1535, `PointerTo` L1550
-  - fn: `apply_focus` L1622, `apply_focus_visible` L1640, `area_frames` L4523, `blinking_text_input` L4347, `canvas_ime` L4106, `commit_hover` L2467, `deliver_input` L4207, `end_changes` L2963, `event_started` L1398, `focused_text_input` L4355, `frame_committed` L2735, `host_replaced` L1349, `ime_to_focused` L3803, `is_active_row` L971, `key_handled_by_app` L3548, `key_pressed` L3566, `key_released` L3776, `key_target_in_scope` L3661, `next_transition` L4046, `note_input_method` L1568, `pointer_button` L1987, `pointer_left` L1976, `pointer_moved` L1958, `report_ime_area` L4158, `scroll` L3004, `settle_active` L2918, `settle_capture` L2705, `settle_focus` L1662, `settle_overlays` L1730, `settle_tabs` L2625, `sync_pointer` L1888, `sync_pointer_position` L1416, `sync_text_values` L4450, `take_canvas_input` L4174, `text_area_of` L4304, `text_frames` L4484, `text_input` L3791, `text_input_event` L4373, `text_input_of` L4277, `transitions_pending` L4138, `window_focus_lost` L2691
-  - const: `DOUBLE_CLICK` L433
-  - mod: `dock` L425, `rich_text` L426, `split` L429, `tooltip` L430
+  - struct: `Env` L1451, `InputIndex` L676, `InputNode` L564, `InputState` L1214, `PendingSizes` L3993, `Routed` L1470, `UiTimers` L2070
+  - enum: `Behavior` L447, `CanvasInput` L1537, `PointerTo` L1552
+  - fn: `apply_focus` L1624, `apply_focus_visible` L1642, `area_frames` L4525, `blinking_text_input` L4349, `canvas_ime` L4108, `commit_hover` L2469, `deliver_input` L4209, `end_changes` L2965, `event_started` L1400, `focused_text_input` L4357, `frame_committed` L2737, `host_replaced` L1351, `ime_to_focused` L3805, `is_active_row` L973, `key_handled_by_app` L3550, `key_pressed` L3568, `key_released` L3778, `key_target_in_scope` L3663, `next_transition` L4048, `note_input_method` L1570, `pointer_button` L1989, `pointer_left` L1978, `pointer_moved` L1960, `report_ime_area` L4160, `scroll` L3006, `settle_active` L2920, `settle_capture` L2707, `settle_focus` L1664, `settle_overlays` L1732, `settle_tabs` L2627, `sync_pointer` L1890, `sync_pointer_position` L1418, `sync_text_values` L4452, `take_canvas_input` L4176, `text_area_of` L4306, `text_frames` L4486, `text_input` L3793, `text_input_event` L4375, `text_input_of` L4279, `transitions_pending` L4140, `window_focus_lost` L2693
+  - const: `DOUBLE_CLICK` L435
+  - mod: `dock` L427, `rich_text` L428, `split` L431, `tooltip` L432
 - Phương thức (`impl Type`):
-  - `InputIndex` (`src/dispatch.rs:709`): `build` L712
-  - `InputIndex` (`src/dispatch.rs:976`): `list_rows` L1002, `parent_slot` L1007, `node` L1012, `hit` L1095, `interactive_ids` L1115, `effective_hit_rect` L1127, `splitter_axis` L1132
-  - `InputState` (`src/dispatch.rs:1383`): `view_applied` L1385, `modifiers_changed` L1391
-  - `UiTimers` (`src/dispatch.rs:2075`): `cancel` L2078, `cancel_click` L2085, `arm_click` L2092, `take_cancelled` L2097, `take_click` L2102, `take_tab_scroll` L2120, `take_tooltip` L2138, `clear` L2143, `click_len` L2152 (test-only), `cancelled` L2158 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3996`): `new` L3997
+  - `InputIndex` (`src/dispatch.rs:711`): `build` L714
+  - `InputIndex` (`src/dispatch.rs:978`): `list_rows` L1004, `parent_slot` L1009, `node` L1014, `hit` L1097, `interactive_ids` L1117, `effective_hit_rect` L1129, `splitter_axis` L1134
+  - `InputState` (`src/dispatch.rs:1385`): `view_applied` L1387, `modifiers_changed` L1393
+  - `UiTimers` (`src/dispatch.rs:2077`): `cancel` L2080, `cancel_click` L2087, `arm_click` L2094, `take_cancelled` L2099, `take_click` L2104, `take_tab_scroll` L2122, `take_tooltip` L2140, `clear` L2145, `click_len` L2154 (test-only), `cancelled` L2160 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3998`): `new` L3999
   - `Sent` (`src/dispatch/sent.rs:13`): `get` L14, `set` L21, `clear` L28
   - `SliderDrag` (`src/dispatch/slider.rs:37`): `holds` L39
   - `SplitState` (`src/dispatch/split.rs:48`): `holds` L50
   - `Tooltip` (`src/dispatch/tooltip.rs:55`): `focused` L57, `fired` L67
 - `impl Trait for Type`:
-  - `Default for InputIndex` (`src/dispatch.rs:694`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1355`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:2169`): `cancel`, `arm`
+  - `Default for InputIndex` (`src/dispatch.rs:696`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1357`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:2171`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 11
@@ -562,13 +562,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -732,14 +732,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `examples_narrow.rs` (theo import; 2 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -927,14 +927,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
   - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -1028,13 +1028,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp: `src/styles.rs`
 - API (mục `pub` cấp tệp gốc `src/styles.rs`):
   - struct: `ContrastIssue` L123
-  - fn: `audit_text_contrast` L841, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
+  - fn: `audit_text_contrast` L1012, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
   - const: `WCAG_AA_NON_TEXT` L21, `WCAG_AA_NORMAL_TEXT` L17
 - Phương thức (`impl Type`):
   - `ContrastIssue` (`src/styles.rs:140`): `new` L142
 - Phụ thuộc: `layout_types`
 - Được dùng bởi: `themes`
-- Test đơn vị trong module (`#[test]`): 65
+- Test đơn vị trong module (`#[test]`): 70
 - Test tích hợp (`tests/`):
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
@@ -1065,11 +1065,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/testing/audit.rs`: Kiểm tra cỡ chữ trên `DisplayList` (WCAG: chữ giao diện không nhỏ hơn mức tối thiểu).
   - `src/testing/harness.rs` [2 test]: [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
   - `src/testing/host.rs`: [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
-  - `src/testing/mod.rs` [8 test]: (gốc module, mô tả ở trên)
+  - `src/testing/mod.rs` [9 test]: (gốc module, mô tả ở trên)
   - `src/testing/scripted.rs`: Chạy một [`UiApp`] trên `headless` THẬT của engine với kịch bản input theo thời gian ảo: cùng vòng lặp, `Context`, hẹn giờ và `Proxy` như đường cửa sổ, nhưng không cửa sổ và (với [`UiApp::with_draw`]`(false)`) không GPU. Đo chữ bằng `Context::measure_text` thật nên cần font hệ thống; thiếu font thì chạy trả `Error::Font` (test in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`).
   - `src/testing/targets.rs` [2 test]: [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
 - API (mục `pub` cấp tệp gốc `src/testing/mod.rs`):
-  - fn: `assert_golden` L241, `dump_display_list` L228
+  - fn: `assert_golden` L246, `dump_display_list` L233
   - `pub use`: `FakeClipboardWrite` L27, `FakeHost` L27, `FiredTimer` L27, `Harness` L26, `HarnessBuilder` L26, `ScriptedRun` L28, `TargetIssue` L29, `TextSizeIssue` L25, `audit_targets` L29, `audit_text_sizes` L25, `click_events` L28, `run_scripted` L28, `run_scripted_app` L28
 - Phương thức (`impl Type`):
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
@@ -1085,7 +1085,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `App for Counting` (`src/testing/scripted.rs:47`): `event`
 - Phụ thuộc: `app`, `components`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
 - Được dùng bởi: (không module nào trong crate)
-- Test đơn vị trong module (`#[test]`): 12
+- Test đơn vị trong module (`#[test]`): 13
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 32 test)
   - `app_fonts.rs` (theo import; 5 test)
@@ -1105,7 +1105,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
@@ -1113,7 +1113,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `elevation.rs` (theo import; 11 test)
   - `examples_narrow.rs` (theo import; 2 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -1238,7 +1238,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `elevation.rs` (theo import; 11 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `font_weight.rs` (theo import; 7 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
@@ -1345,7 +1345,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
   - mod: `button` L108, `canvas` L109, `checkbox` L110, `dock` L111, `image` L112, `label` L113, `list` L114, `menu` L115, `modal` L116, `panel` L117, `popup` L118, `progress` L119, `radio` L120, `rich_text` L121, `scroll` L122, `select` L123, `slider` L124, `split` L125, `switch` L126, `table` L127, `tabs` L128, `text_area` L129, `text_input` L130, `tooltip` L131, `virtual_list` L132
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/canvas.rs:132`): `canvas` L134
+  - `Element` (`src/widgets/canvas.rs:135`): `canvas` L137
   - `Element` (`src/widgets/checkbox.rs:57`): `checkbox` L60
   - `Element` (`src/widgets/dock.rs:108`): `dock` L113
   - `ListSection` (`src/widgets/list.rs:155`): `new` L157, `title` L169, `collapsed` L176, `on_toggle` L183
@@ -1404,12 +1404,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 31 test)
   - `elevation.rs` (theo import; 11 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -1470,9 +1470,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Canvas`: a widget for the app to draw itself (the slot for `term_view` in macon-term).
 - Tệp: `src/widgets/canvas.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/canvas.rs`):
-  - `pub use`: `Canvas` L130, `CanvasEvent` L130, `CanvasPaint` L130
+  - `pub use`: `Canvas` L133, `CanvasEvent` L133, `CanvasPaint` L133
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/canvas.rs:132`): `canvas` L134
+  - `Element` (`src/widgets/canvas.rs:135`): `canvas` L137
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
   - `canvas.rs` (theo tên; 54 test)
@@ -1485,7 +1485,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `cancelled_touch.rs` (theo import; 9 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `rounded_clip.rs` (theo import; 11 test)
   - `split_input.rs` (theo import; 37 test)
@@ -1572,8 +1572,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `cancelled_touch.rs` (theo import; 9 test)
   - `click_timer_budget.rs` (theo import; 4 test)
-  - `context_menu.rs` (theo import; 13 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `context_menu.rs` (theo import; 16 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
@@ -1599,8 +1599,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `menu.rs` (theo tên; 21 test)
   - `cancelled_touch.rs` (theo import; 9 test)
-  - `context_menu.rs` (theo import; 13 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `context_menu.rs` (theo import; 16 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `rich_text.rs` (theo import; 41 test)
 
 ## widgets::modal
@@ -1624,7 +1624,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `dock_drag.rs` (theo import; 31 test)
   - `elevation.rs` (theo import; 11 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
@@ -1661,8 +1661,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `popup.rs` (theo tên; 26 test)
   - `cancelled_touch.rs` (theo import; 9 test)
-  - `context_menu.rs` (theo import; 13 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `context_menu.rs` (theo import; 16 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `menu.rs` (theo import; 21 test)
   - `rich_text.rs` (theo import; 41 test)
 
@@ -1693,7 +1693,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `radio.rs` (theo tên; 24 test)
   - `cancelled_touch.rs` (theo import; 9 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
 
 ## widgets::rich_text
 
@@ -1751,7 +1751,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `slider.rs` (theo tên; 37 test)
   - `cancelled_touch.rs` (theo import; 9 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
 
 ## widgets::split
 
@@ -1803,7 +1803,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo tên; 25 test)
   - `table_golden.rs` (theo tên; 5 test)
   - `table_widgets.rs` (theo tên; 13 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `font_weight.rs` (theo import; 7 test)
   - `scroll_row.rs` (theo import; 17 test)
 
@@ -1855,7 +1855,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `elevation.rs` (theo import; 11 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `font_weight.rs` (theo import; 7 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -1888,7 +1888,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `elevation.rs` (theo import; 11 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
-  - `focus_visible.rs` (theo import; 30 test)
+  - `focus_visible.rs` (theo import; 32 test)
   - `font_weight.rs` (theo import; 7 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list_text_clip.rs` (theo import; 16 test)
@@ -1927,7 +1927,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list.rs` (theo tên; 55 test)
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `context_menu.rs` (theo import; 13 test)
+  - `context_menu.rs` (theo import; 16 test)
   - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
