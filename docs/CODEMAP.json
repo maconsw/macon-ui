@@ -1106,7 +1106,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -3392,7 +3392,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -4039,7 +4039,7 @@
           "declared": true,
           "doc": "Chọn và chép chữ của `RichText` (U-RICH-TEXT). Vùng chọn ở `WidgetState::rich_text`; ở đây chỉ có lần kéo đang giữ ([`RichDrag`]).",
           "path": "src/dispatch/rich_text.rs",
-          "tests": 1
+          "tests": 2
         },
         {
           "class": "production",
@@ -4395,7 +4395,7 @@
             "tests": 99
           }
         ],
-        "unit": 10
+        "unit": 11
       },
       "used_by": [
         "app"
@@ -5397,7 +5397,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -6758,7 +6758,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -8115,7 +8115,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -9761,7 +9761,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -10720,7 +10720,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll.rs",
@@ -12853,7 +12853,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           },
           {
             "file": "tests/scroll_row.rs",
@@ -13516,7 +13516,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 553,
+  "src_tests": 554,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -14470,7 +14470,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           }
         ],
         "unit": 0
@@ -14808,7 +14808,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "import",
-            "tests": 39
+            "tests": 41
           }
         ],
         "unit": 0
@@ -15006,7 +15006,7 @@
           {
             "file": "tests/rich_text.rs",
             "match": "name",
-            "tests": 39
+            "tests": 41
           }
         ],
         "unit": 0

@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 553 `#[test]` trong `src/`, 82 tệp test tích hợp (1646 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 554 `#[test]` trong `src/`, 82 tệp test tích hợp (1648 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -209,7 +209,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 9 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -389,7 +389,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -427,7 +427,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch.rs` [8 test]: (gốc module, mô tả ở trên)
   - `src/dispatch/context_menu.rs`: Menu ngữ cảnh ([`Element::on_context_menu`](crate::components::Element::on_context_menu)): nút phải và phím nào xin menu, phần tử nào nhận, và điểm báo cho app. Quy tắc lan ở mục "Menu ngữ cảnh" của `crate::dispatch`.
   - `src/dispatch/dock.rs`: Kéo thả tab của `dock` (ui#96), và phím tương ứng khi thanh tab đang focus.
-  - `src/dispatch/rich_text.rs` [1 test]: Chọn và chép chữ của `RichText` (U-RICH-TEXT). Vùng chọn ở `WidgetState::rich_text`; ở đây chỉ có lần kéo đang giữ ([`RichDrag`]).
+  - `src/dispatch/rich_text.rs` [2 test]: Chọn và chép chữ của `RichText` (U-RICH-TEXT). Vùng chọn ở `WidgetState::rich_text`; ở đây chỉ có lần kéo đang giữ ([`RichDrag`]).
   - `src/dispatch/sent.rs` [1 test]: Giá trị `RadioGroup` và `Slider` đã phát mà `view` chưa trả lời (U-FORMS).
   - `src/dispatch/slider.rs`: Kéo và phím của `Slider` (U-FORMS).
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
@@ -454,7 +454,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ClickTimers for HostClickTimers` (`src/dispatch.rs:2148`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
-- Test đơn vị trong module (`#[test]`): 10
+- Test đơn vị trong module (`#[test]`): 11
 - Test tích hợp (`tests/`):
   - `dispatch.rs` (theo tên; 99 test)
 
@@ -576,7 +576,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -746,7 +746,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `progress.rs` (theo import; 8 test)
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -932,7 +932,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -1106,7 +1106,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -1218,7 +1218,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
   - `radio.rs` (theo import; 24 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -1386,7 +1386,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
   - `radio.rs` (theo import; 24 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `slider.rs` (theo import; 37 test)
@@ -1554,7 +1554,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `cancelled_touch.rs` (theo import; 9 test)
   - `context_menu.rs` (theo import; 13 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
 
 ## widgets::modal
 
@@ -1616,7 +1616,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 13 test)
   - `focus_visible.rs` (theo import; 30 test)
   - `menu.rs` (theo import; 21 test)
-  - `rich_text.rs` (theo import; 39 test)
+  - `rich_text.rs` (theo import; 41 test)
 
 ## widgets::progress
 
@@ -1658,7 +1658,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/rich_text.rs:88`): `rich_text` L91
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `rich_text.rs` (theo tên; 39 test)
+  - `rich_text.rs` (theo tên; 41 test)
 
 ## widgets::scroll
 

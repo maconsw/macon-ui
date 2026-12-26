@@ -51,12 +51,24 @@ struct Piece {
     tab: bool,
 }
 
+/// Phần của một đoạn (`RichText::runs`) nằm trong một đoạn văn, chưa dời tới ranh giới grapheme.
+#[derive(Debug, Clone, PartialEq)]
+struct Span {
+    /// Khoảng byte trong đoạn văn.
+    range: Range<usize>,
+    /// Chỉ số trong `RichText::runs`.
+    run: usize,
+    style: TextStyle,
+}
+
 /// Một đoạn văn (giữa hai `\n`).
 #[derive(Debug, Clone, PartialEq)]
 struct Para {
     /// Khoảng byte trong cả chữ, không gồm `\n`.
     range: Range<usize>,
-    pieces: Vec<Piece>,
+    /// Cùng chữ và cùng `spans` thì cùng `pieces` và `stops`: khung sau so hai thứ này, không tách grapheme lại.
+    spans: Vec<Span>,
+    pieces: Arc<[Piece]>,
     /// Vị trí con trỏ của cả đoạn văn trên một dòng.
     stops: Arc<CaretStops>,
 }
@@ -69,34 +81,36 @@ pub(crate) struct RichShape {
     line_height: f32,
 }
 
-/// Các mảnh của đoạn văn `range`: chia theo `runs`, đầu mảnh dời tới ranh giới grapheme (chữ cái giữ kiểu của ký tự đầu
-/// nó), mỗi tab một mảnh.
-fn pieces(
-    spec: &RichText,
-    range: &Range<usize>,
-    style: &impl Fn(usize) -> TextStyle,
-) -> Vec<Piece> {
-    let text = &spec.text[range.clone()];
-    let bounds = grapheme_boundaries(text);
-    let snap = |byte: usize| {
-        let local = byte.clamp(range.start, range.end) - range.start;
-        bounds[bounds.partition_point(|&b| b < local)]
-    };
-    let mut out: Vec<Piece> = Vec::new();
+/// Các đoạn của `spec` chạm đoạn văn `range`.
+fn spans(spec: &RichText, range: &Range<usize>, style: &impl Fn(usize) -> TextStyle) -> Vec<Span> {
     let first = spec
         .runs
         .partition_point(|run| run.range.end <= range.start);
-    for (run, spec_run) in spec.runs.iter().enumerate().skip(first) {
-        if spec_run.range.start >= range.end {
-            break;
-        }
-        let (start, end) = (snap(spec_run.range.start), snap(spec_run.range.end));
+    let runs = spec.runs.iter().enumerate().skip(first);
+    runs.take_while(|(_, run)| run.range.start < range.end)
+        .map(|(at, run)| Span {
+            range: run.range.start.max(range.start) - range.start
+                ..run.range.end.min(range.end) - range.start,
+            run: at,
+            style: style(at),
+        })
+        .collect()
+}
+
+/// Các mảnh của đoạn văn `text`: chia theo `spans`, đầu mảnh dời tới ranh giới grapheme (chữ cái giữ kiểu của ký tự đầu
+/// nó), mỗi tab một mảnh.
+fn pieces(text: &str, spans: &[Span]) -> Vec<Piece> {
+    let bounds = grapheme_boundaries(text);
+    let snap = |byte: usize| bounds[bounds.partition_point(|&b| b < byte)];
+    let mut out: Vec<Piece> = Vec::new();
+    for span in spans {
+        let (start, end) = (snap(span.range.start), snap(span.range.end));
         let mut push = |range: Range<usize>, tab: bool| {
             if !range.is_empty() {
                 out.push(Piece {
                     range,
-                    run,
-                    style: style(run),
+                    run: span.run,
+                    style: span.style,
                     tab,
                 });
             }
@@ -158,18 +172,23 @@ impl RichShape {
             .map(|(i, text)| {
                 let range = start..start + text.len();
                 start = range.end + 1;
-                let pieces = pieces(spec, &range, &style);
+                let spans = spans(spec, &range, &style);
                 let old = previous.and_then(|old| {
                     let para = old.paras.get(i)?;
-                    (old.text[para.range.clone()] == *text && para.pieces == pieces).then_some(para)
+                    (old.text[para.range.clone()] == *text && para.spans == spans).then_some(para)
                 });
                 unchanged &= old.is_some();
-                let stops = match old {
-                    Some(old) => old.stops.clone(),
-                    None => Arc::new(join_stops(text, &pieces, metrics)),
+                let (pieces, stops) = match old {
+                    Some(old) => (old.pieces.clone(), old.stops.clone()),
+                    None => {
+                        let pieces = pieces(text, &spans);
+                        let stops = join_stops(text, &pieces, metrics);
+                        (pieces.into(), Arc::new(stops))
+                    }
                 };
                 Para {
                     range,
+                    spans,
                     pieces,
                     stops,
                 }
@@ -221,7 +240,7 @@ pub(crate) struct RichLayout {
 pub(crate) struct Hit {
     /// Khe giữa hai chữ cái gần điểm nhất.
     pub(crate) caret: usize,
-    /// Chữ cái nằm dưới điểm (đầu của nó).
+    /// Chữ cái nằm dưới điểm (đầu của nó); dưới dòng cuối là chữ cái cuối.
     pub(crate) cell: usize,
 }
 
@@ -318,18 +337,31 @@ impl RichLayout {
         let caret = para.range.start + bytes[nearest(xs, x)];
         // Chữ cái cuối cùng bắt đầu ở hoặc trước `x`; khe cuối dòng không phải chữ cái (trừ dòng rỗng).
         let cells = xs.len().saturating_sub(1).max(1);
-        let cell = xs[..cells].partition_point(|&stop| stop <= x).max(1) - 1;
+        let cell = if below {
+            cells - 1
+        } else {
+            xs[..cells].partition_point(|&stop| stop <= x).max(1) - 1
+        };
         Hit {
             caret: if below { end } else { caret },
             cell: para.range.start + bytes[cell],
         }
     }
 
-    /// Đoạn văn chứa `byte`.
-    pub(crate) fn para_at(&self, byte: usize) -> Range<usize> {
+    fn para_of(&self, byte: usize) -> &Para {
         let paras = &self.shape.paras;
         let at = paras.partition_point(|para| para.range.end < byte);
-        paras[at.min(paras.len() - 1)].range.clone()
+        &paras[at.min(paras.len() - 1)]
+    }
+
+    /// Đoạn văn chứa `byte`.
+    pub(crate) fn para_at(&self, byte: usize) -> Range<usize> {
+        self.para_of(byte).range.clone()
+    }
+
+    /// Ranh giới grapheme của đoạn văn chứa `byte`, tính từ đầu đoạn văn đó (gồm 0 và độ dài của nó).
+    pub(crate) fn letters(&self, byte: usize) -> &[usize] {
+        self.para_of(byte).stops.bytes()
     }
 
     /// Vùng chọn `range` trên dòng `row`; `None` nếu dòng không có gì được chọn. Ngắt dòng `\n` được chọn thêm một vạch hẹp ở
@@ -494,7 +526,8 @@ mod tests {
         assert_eq!(hit(1.0, 13.0), (3, 3));
         assert_eq!(hit(99.0, 13.0), (5, 4));
         assert_eq!(hit(1.0, -1.0), (0, 0));
-        assert_eq!(hit(1.0, 99.0).0, 5);
+        // Dưới dòng cuối: cuối chữ và chữ cái cuối, dù hoành độ ở đầu dòng.
+        assert_eq!(hit(1.0, 99.0), (5, 4));
         assert_eq!(hit(f32::NAN, f32::NAN), (0, 0));
     }
 

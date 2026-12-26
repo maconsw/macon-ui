@@ -33,7 +33,9 @@ Element::rich_text(RichText::new([
 - **Ctrl+C khi chưa chọn gì**: không đổi clipboard. Phím vẫn được dùng, không tới app.
 - **Mã cùng cỡ chữ với phần tử**, không nền: mọi dòng cao như nhau, nên hit-test là một phép chia.
 - **Dòng dựng ở layout** (`layouts/rich.rs`, giữ ở `LayoutNode::rich`): chiều cao, vẽ và hit-test cùng đọc một phép ngắt dòng. Đoạn văn
-  không đổi dùng lại số đo của khung trước, nên câu trả lời dài đang được viết chỉ đo lại đoạn cuối.
+  không đổi (cùng chữ, cùng chỗ chia và kiểu) dùng lại số đo của khung trước mà không tách grapheme, nên câu trả lời dài đang được
+  viết chỉ đo lại đoạn cuối, và một khung chỉ cuộn chỉ so chữ.
+- **Từ theo UAX #29, nới ra trọn grapheme**: ranh giới từ có thể nằm giữa một chữ cái (tiếng Thái, Lào).
 - **Phần đo con trỏ và ngắt dòng chuyển xuống `layouts/caret.rs`**: `layouts` không được phụ thuộc `widgets`. Không đổi hành vi;
   `widgets::text_input::MeasureCaret` vẫn ở đường dẫn cũ.
 - **Ngắt dòng theo quy tắc của `TextArea`** (`Wrap::Word`), không theo engine: engine chỉ ngắt được chữ một họ phông.
@@ -51,6 +53,7 @@ dòng là một `TextPrimitive`, và mã có thể lệch vài phần dp theo ch
 - Bàn phím chỉ chọn hết: chưa có Shift+mũi tên.
 - Hàng của `VirtualList` đã cuộn khỏi khoảng dựng thì mất vùng chọn.
 - Không liên kết, không chữ phải sang trái. Tab luôn rộng một nấc đầy.
+- Kéo theo từ tìm ranh giới từ từ đầu đoạn văn (hàm của engine): tốn theo độ dài của một đoạn văn, không của cả chữ.
 - Chưa thử trên cửa sổ thật.
 
 ## Kiểm

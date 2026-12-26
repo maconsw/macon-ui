@@ -479,6 +479,17 @@ fn a_double_click_drag_extends_by_words_both_ways() {
 }
 
 #[test]
+fn a_word_drag_below_the_text_reaches_its_end() {
+    let mut h = plain("one two\nthree four");
+    let p = at(&h, 0, 0.5);
+    h.click_at(p);
+    down(&mut h, p);
+    let below = at(&h, 9, 0.5);
+    h.hover(below);
+    assert_eq!(copied(&mut h).as_deref(), Some("one two\nthree four"));
+}
+
+#[test]
 fn a_triple_click_selects_the_paragraph() {
     let mut h = start(demo(["one two three\nfour"], 8.0));
     let p = at(&h, 1, 1.5);
@@ -660,6 +671,19 @@ fn a_drag_goes_on_while_the_reply_grows() {
     let to = at(&h, 0, 7.0);
     h.hover(to);
     assert_eq!(copied(&mut h).as_deref(), Some("one two"));
+}
+
+#[test]
+fn another_text_ends_the_drag() {
+    let mut h = plain("abcdef");
+    let (from, mid) = (at(&h, 0, 2.0), at(&h, 0, 4.0));
+    down(&mut h, from);
+    h.hover(mid);
+    h.app_mut().first = RichText::new(["xyzuvw"]);
+    h.post([Msg::Press]);
+    let to = at(&h, 0, 5.0);
+    h.hover(to);
+    assert_eq!(copied(&mut h), None);
 }
 
 #[test]

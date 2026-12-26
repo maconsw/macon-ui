@@ -38,14 +38,20 @@ pub(super) struct RichDrag {
     origin: Range<usize>,
 }
 
-/// Từ, dấu câu hay khoảng trắng chứa chữ cái ở `at`, không ra ngoài đoạn văn.
+/// Từ, dấu câu hay khoảng trắng chứa chữ cái ở `at`, không ra ngoài đoạn văn. Ranh giới từ nằm giữa một grapheme (chữ Thái,
+/// Lào có U+0E33, U+0EB3) thì dời ra ngoài grapheme đó.
 fn word_at(layout: &RichLayout, at: usize) -> Range<usize> {
     let para = layout.para_at(at);
     let text = &layout.text()[para.clone()];
-    // `at` là ranh giới grapheme của đoạn văn, nên hai lời gọi không lỗi.
-    let end = word_boundary(text, at - para.start, Direction::Forward);
-    let end = end.unwrap_or(text.len());
-    let start = word_boundary(text, end, Direction::Backward).unwrap_or(0);
+    let at = at - para.start;
+    let bounds = layout.letters(para.start);
+    // Đầu của chữ cái kế tiếp. Ranh giới từ cuối cùng trước nó là đầu từ, hoặc nằm giữa chữ cái ở `at`.
+    let next = bounds[bounds.partition_point(|&b| b <= at).min(bounds.len() - 1)];
+    // `at` và `next` là ranh giới grapheme của đoạn văn, nên hai lời gọi không lỗi.
+    let end = word_boundary(text, at, Direction::Forward).unwrap_or(text.len());
+    let start = word_boundary(text, next, Direction::Backward).unwrap_or(0);
+    let end = bounds[bounds.partition_point(|&b| b < end)];
+    let start = bounds[bounds.partition_point(|&b| b <= start) - 1];
     para.start + start..para.start + end
 }
 
@@ -106,7 +112,8 @@ pub(super) fn press<Msg>(
     });
 }
 
-/// Con trỏ tới `position` khi đang kéo. Capture không còn thuộc phần tử, hoặc chữ đã đổi tới mức điểm neo mất, thì bỏ lần kéo.
+/// Con trỏ tới `position` khi đang kéo. Capture không còn thuộc phần tử, hoặc vùng chọn đã bị bỏ (chữ khác) nên không còn
+/// chứa thứ đã nhấn, thì bỏ lần kéo.
 pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) {
     let Some(drag) = env.input.rich_drag.take() else {
         return;
@@ -118,12 +125,10 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) {
     let Some((layout, hit)) = index.node(&drag.id).and_then(|node| hit(node, position)) else {
         return;
     };
-    // Chữ mới ngắn hơn, hay điểm nhấn nay nằm giữa một chữ cái.
-    let whole = |byte| {
-        let boundary = crate::engine::text_index::is_grapheme_boundary(layout.text(), byte);
-        boundary == Ok(true)
-    };
-    if !(whole(drag.origin.start) && whole(drag.origin.end)) {
+    // Vùng chọn luôn gồm `origin`, và nó còn thì chữ tới hết nó không đổi: `origin` vẫn đúng trên chữ mới.
+    let state = env.runtime.state(&drag.id);
+    let held = state.and_then(|state| Some(state.rich_text.as_ref()?.range()));
+    if !held.is_some_and(|held| held.start <= drag.origin.start && drag.origin.end <= held.end) {
         return;
     }
     let range = extend(layout, drag.unit, &drag.origin, hit);
@@ -204,5 +209,20 @@ mod tests {
             word_at(&layout, layout.text().len()).end,
             layout.text().len()
         );
+    }
+
+    /// Ranh giới từ của UAX #29 có thể nằm giữa một grapheme (U+0E33, U+0EB3): vùng chọn vẫn gồm trọn grapheme và chứa chữ
+    /// cái đã nhấn.
+    #[test]
+    fn a_word_never_splits_a_letter() {
+        for (text, at, expected) in [
+            ("กำ", 0, 0..6),
+            ("x กำ", 2, 2..8),
+            ("x ขกำ y", 5, 5..11),
+            ("abcำ", 0, 0..6),
+            ("ຂໍ ກຳ", "ຂໍ ".len(), "ຂໍ ".len().."ຂໍ ກຳ".len()),
+        ] {
+            assert_eq!(word_at(&layout(text), at), expected, "{text:?}");
+        }
     }
 }
