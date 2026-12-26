@@ -409,7 +409,8 @@ impl KeyCapture {
 }
 
 /// Experimental: Element-level interaction properties (set with [`Element::focusable`], [`Element::key_capture`],
-/// [`Element::cursor_icon`]); `dispatch` reads them when hit-testing and routing keys.
+/// [`Element::cursor_icon`], [`Element::focus_ring`]); `dispatch` reads them when hit-testing and routing keys, `paint`
+/// reads `focus_ring_hidden`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct InteractionProps {
@@ -419,6 +420,8 @@ pub struct InteractionProps {
     pub key_capture: KeyCapture,
     /// Cursor shape on hover; `None` uses the default of the widget kind (button: hand; others: arrow).
     pub cursor: Option<CursorIcon>,
+    /// Never draw the focus ring of this element (see [`Element::focus_ring`]).
+    pub focus_ring_hidden: bool,
 }
 
 /// Experimental: A node of the interface description tree: conceptually immutable (rebuilt on every `view`), generic
@@ -684,7 +687,8 @@ impl<Msg> Element<Msg> {
     /// - moving the pointer onto an item of an open menu makes that item the active one, without a ring.
     ///
     /// [`ControlTokens::focus_ring_always`](crate::themes::ControlTokens::focus_ring_always) draws the ring for every
-    /// focused widget. The ring disappears while the window does not have the focus.
+    /// focused widget, and [`focus_ring`](Self::focus_ring) turns it off for one. The ring disappears while the window does
+    /// not have the focus.
     ///
     /// Focus follows the [`WidgetId`](crate::id::WidgetId): focusable widgets should have `with_key`. Without a key the
     /// id is the position in the parent, so inserting an unkeyed sibling before it makes the id slide and focus
@@ -692,6 +696,21 @@ impl<Msg> Element<Msg> {
     #[must_use]
     pub fn focusable(mut self, yes: bool) -> Self {
         self.interaction.focusable = Some(yes);
+        self
+    }
+
+    /// Experimental: Whether this element may draw its focus ring; default `true`. `false` turns off only the ring: the
+    /// element still takes the focus and gets its keys. It also wins over
+    /// [`ControlTokens::focus_ring_always`](crate::themes::ControlTokens::focus_ring_always), and it does not apply to
+    /// children. On a list or a radio group it removes the ring around the active row or option.
+    ///
+    /// Use it for an element that shows the focus in its own way, such as a terminal with a solid caret when it has the
+    /// focus and a hollow one when not. **The application must then show where the focus is**: without any visible sign,
+    /// keyboard users cannot tell which element gets their keys (WCAG 2.4.7). A canvas painter reads
+    /// [`CanvasPaint::focused`](crate::widgets::canvas::CanvasPaint::focused) for this.
+    #[must_use]
+    pub fn focus_ring(mut self, yes: bool) -> Self {
+        self.interaction.focus_ring_hidden = !yes;
         self
     }
 

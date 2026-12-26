@@ -44,6 +44,10 @@ enum Msg {
 
 struct Demo {
     theme: Theme,
+    /// Các phần tử trong cột tắt vòng focus riêng (`Element::focus_ring(false)`).
+    bare: bool,
+    /// Số phím mà phần tử giữ phím đã chuyển tiếp cho app.
+    forwarded: usize,
     open: Option<Overlay>,
     picked: Vec<usize>,
 }
@@ -52,6 +56,8 @@ impl Demo {
     fn new() -> Self {
         Self {
             theme: Theme::light(),
+            bare: false,
+            forwarded: 0,
             open: None,
             picked: Vec::new(),
         }
@@ -91,10 +97,15 @@ impl Ui for Demo {
         }
     }
 
+    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+        self.forwarded += usize::from(matches!(event, PlatformEvent::Key { .. }));
+        EventFlow::Continue
+    }
+
     fn view(&self) -> Element<Msg> {
         let items =
             (0..3).map(|i| ListItem::new(format!("i{i}"), format!("Item {i}"), Msg::Nothing));
-        let body = Element::column(vec![
+        let children = vec![
             Element::button("A", Msg::Nothing).with_key("a"),
             Element::button("B", Msg::Nothing).with_key("b"),
             Element::button("Jump", Msg::Focus("b")).with_key("jump"),
@@ -114,9 +125,13 @@ impl Ui for Demo {
                 .focusable(true)
                 .key_capture(KeyCapture::ALL)
                 .with_key("terminal"),
-        ])
-        .gap(8.0)
-        .with_key("body");
+        ];
+        let children = children
+            .into_iter()
+            .map(|child| child.focus_ring(!self.bare));
+        let body = Element::column(children.collect())
+            .gap(8.0)
+            .with_key("body");
         let mut layers = vec![body];
         match self.open {
             Some(Overlay::Menu) => {
@@ -555,4 +570,48 @@ fn an_invalid_ring_width_falls_back_to_two() {
         let a = h.rect_of(&at("a")).unwrap();
         assert_eq!(rings(&h)[0].size.width, a.size.width + 4.0, "{width}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tắt vòng cho một phần tử (#148)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn an_element_can_turn_its_ring_off_and_keep_the_focus_and_the_keys() {
+    let mut app = Demo::new();
+    app.bare = true;
+    // Thắng cả công tắc "luôn vẽ" của theme.
+    app.theme.controls.focus_ring_always = true;
+    let mut h = Harness::new(app, VIEWPORT);
+    for key in ["a", "field", "area", "radio", "slider", "list", "terminal"] {
+        h.post([Msg::Focus(key)]);
+        assert_eq!(h.focused(), Some(at(key)));
+        assert!(!shows(&h), "{key}");
+    }
+    let before = h.app().forwarded;
+    h.press("x");
+    assert_eq!(h.app().forwarded, before + 2, "nhấn và nhả tới terminal");
+}
+
+#[test]
+fn turning_the_ring_of_a_parent_off_leaves_its_children_alone() {
+    struct Nested;
+    impl Ui for Nested {
+        type Msg = Msg;
+        fn update(&mut self, _msg: Msg) {}
+        fn view(&self) -> Element<Msg> {
+            Element::panel(vec![Element::button("A", Msg::Nothing)])
+                .focusable(true)
+                .focus_ring(false)
+        }
+    }
+    let mut h = Harness::new(Nested, VIEWPORT);
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        h.press("Tab");
+        let mut rings = Vec::new();
+        rings_in(h.presented().unwrap(), &mut rings);
+        seen.push(rings.len());
+    }
+    assert_eq!(seen, [0, 1], "panel rồi nút bên trong");
 }

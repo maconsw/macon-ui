@@ -558,7 +558,7 @@ impl FocusRing {
 
 /// Vòng focus của nút thứ `at` (`ctx`, phần tử `element`) trong khung này, `None` nếu nó không vẽ vòng: chỗ **duy nhất** quyết
 /// định có vòng hay không. Vòng chỉ có ở widget đang focus, không vô hiệu, trong cửa sổ đang focus, khi theme không tắt nó (độ dày
-/// 0), và khi focus đến từ bàn phím (`PaintInput::focus_visible`) hay theme bảo luôn vẽ. Ô nhập văn bản luôn vẽ: con trỏ nhấp
+/// 0), khi app không tắt nó cho phần tử này (`Element::focus_ring`), và khi focus đến từ bàn phím (`PaintInput::focus_visible`) hay theme bảo luôn vẽ. Ô nhập văn bản luôn vẽ: con trỏ nhấp
 /// nháy và viền ô không đổi khi focus, nên không có vòng thì có lúc không biết chữ sẽ vào ô nào.
 fn ring_of<Msg>(
     painter: &Painter<'_>,
@@ -570,6 +570,9 @@ fn ring_of<Msg>(
 ) -> Option<FocusRing> {
     let node = ctx.node;
     if !input.window_focused || input.focused != Some(&node.id) || ctx.style.disabled {
+        return None;
+    }
+    if element.interaction_props().focus_ring_hidden {
         return None;
     }
     let shown = input.focus_visible

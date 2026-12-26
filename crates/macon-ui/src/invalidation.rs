@@ -67,6 +67,7 @@
 //! | `StyleProps.text`, `font_weight`, `font_style`, `wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | no bit (see the note below) |
+//! | `InteractionProps.focus_ring_hidden` | `PAINT` |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
 //! | `WidgetState.focused` | `PAINT` (node; focus ring segment per rule 4) |
 //! | `WidgetState.focus_visible` | `PAINT` (whether that focus ring is drawn) |
@@ -143,7 +144,8 @@
 //!   do not imply bits by themselves. Principle: produced bits ⊇ minimal bits; extra bits only cost performance,
 //!   missing bits are a correctness bug. The original table of ADR 0017 (QĐ-2) says `LAYOUT`; that line will be
 //!   changed to `LAYOUT | PAINT` in a separate engine PR.
-//! - `InteractionProps` (U6) gives no bit: `layout` and `paint` read none of its fields. `key_capture` is only used
+//! - `InteractionProps` (U6) gives no bit, except `focus_ring_hidden`, which `paint` reads to skip the focus ring:
+//!   `layout` and `paint` read none of the other fields. `key_capture` is only used
 //!   when routing keys; the `cursor` shape goes straight to `UiHost::set_cursor` when the cursor is synced, not
 //!   through the display list. All their visible effects go through state: a change of `focusable` causes focus to be
 //!   dropped or moved when the frame is committed (`WidgetState.focused`), whether `cursor` is present makes the node
@@ -1496,7 +1498,7 @@ pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidat
 /// có/không của nút (`KindFacts::text`, `KindFacts::pressable`; mọi ô khác của `KindFacts` là `None` ở cả hai bên);
 /// dãy khoá con ([`same_child_keys`]); cờ padding tường minh; cả [`LayoutProps`] và cả [`StyleProps`] (`==` dẫn xuất
 /// là hội của `==` từng trường, đúng phủ định của phép `!=` từng trường ở [`classify_layout`], [`classify_style`]);
-/// `InteractionProps` không cho bit nào. Một `f32` là `NaN` làm `==` sai, nên cặp đó đi đường đầy đủ (và nhận bit như
+/// `InteractionProps` chỉ cho bit qua `focus_ring_hidden`. Một `f32` là `NaN` làm `==` sai, nên cặp đó đi đường đầy đủ (và nhận bit như
 /// trước).
 ///
 /// Sai an toàn: loại khác (canvas, ô nhập, thanh tab, hàng danh sách...), hay bất kỳ giá trị nào khác, thì `false`, và
@@ -1527,6 +1529,7 @@ fn unchanged_common<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
     };
     kind_same
         && old.has_explicit_padding() == new.has_explicit_padding()
+        && old.interaction_props().focus_ring_hidden == new.interaction_props().focus_ring_hidden
         && old.layout_props() == new.layout_props()
         && old.style_props() == new.style_props()
         && same_child_keys(old, new)
@@ -1551,8 +1554,8 @@ fn classify_fields<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation 
     bits
 }
 
-/// Thuộc tính tương tác: không trường nào được `layout` hay `paint` đọc, nên không bit nào (ghi chú ở tài liệu
-/// module). Destructure đủ cả hai phía để trường mới buộc phải được quyết ở đây.
+/// Thuộc tính tương tác: `layout` không đọc trường nào, `paint` chỉ đọc `focus_ring_hidden` (ghi chú ở tài liệu module).
+/// Destructure đủ cả hai phía để trường mới buộc phải được quyết ở đây.
 fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Invalidation {
     let InteractionProps {
         // Chỉ quyết focus lúc chốt khung; hệ quả đi qua `WidgetState.focused`.
@@ -1561,13 +1564,19 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
         key_capture: _,
         // Hình con trỏ đi tới `UiHost::set_cursor`; đích hover đi qua `WidgetState.hovered`.
         cursor: _,
+        focus_ring_hidden: old_ring,
     } = old;
     let InteractionProps {
         focusable: _,
         key_capture: _,
         cursor: _,
+        focus_ring_hidden: new_ring,
     } = new;
-    Invalidation::NONE
+    if old_ring == new_ring {
+        Invalidation::NONE
+    } else {
+        Invalidation::PAINT
+    }
 }
 
 /// Phân loại thay đổi `WidgetState` của **một** node: state của lần vẽ thành công gần nhất (`old`) so với state hiện tại
@@ -2332,16 +2341,18 @@ mod tests {
         ]
     }
 
-    fn interaction_fields(interaction: &InteractionProps) -> [&'static str; 3] {
+    fn interaction_fields(interaction: &InteractionProps) -> [&'static str; 4] {
         let InteractionProps {
             focusable: _,
             key_capture: _,
             cursor: _,
+            focus_ring_hidden: _,
         } = interaction;
         [
             "interaction.focusable",
             "interaction.key_capture",
             "interaction.cursor",
+            "interaction.focus_ring_hidden",
         ]
     }
 
@@ -3110,7 +3121,8 @@ mod tests {
         ]
     }
 
-    /// `InteractionProps`: `layout`/`paint` không đọc trường nào, nên không bit (hệ quả đi qua `WidgetState`).
+    /// `InteractionProps`: `layout`/`paint` chỉ đọc `focus_ring_hidden`, nên các trường khác không bit (hệ quả đi qua
+    /// `WidgetState`).
     fn interaction_rows() -> Vec<Row> {
         let label = || Element::label("x");
         let button = || Element::button("x", Msg::A);
@@ -3150,6 +3162,19 @@ mod tests {
                 button().cursor_icon(CursorIcon::Pointer),
                 button().cursor_icon(CursorIcon::Text),
                 NONE,
+            ),
+            // Vòng focus của phần tử: `paint` đọc thẳng. Nút đi đường tắt `unchanged_common`, canvas đi đường đầy đủ.
+            row(
+                "interaction.focus_ring_hidden",
+                button(),
+                button().focus_ring(false),
+                PAINT,
+            ),
+            row(
+                "interaction.focus_ring_hidden",
+                Element::slider(Slider::new(0.5, |_| Msg::A)).focus_ring(false),
+                Element::slider(Slider::new(0.5, |_| Msg::A)),
+                PAINT,
             ),
             // Đổi tương tác cùng một thuộc tính vẽ: chỉ bit của thuộc tính vẽ.
             row(
