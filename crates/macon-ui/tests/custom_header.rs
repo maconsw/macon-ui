@@ -278,7 +278,7 @@ fn the_menu_needs_both_press_and_release_on_the_bar() {
 
 /// Kiểu đậm của đoạn chữ `text` trong khung, kể cả khi nằm trong nhóm cắt.
 fn weight_of(list: &DisplayList, text: &str) -> Option<FontWeight> {
-    list.iter().find_map(|p| match p {
+    list.iter_flat().find_map(|p| match p {
         Primitive::Text(t) if t.text == text => Some(t.style.weight),
         Primitive::Clip(group) => weight_of(group.content(), text),
         _ => None,

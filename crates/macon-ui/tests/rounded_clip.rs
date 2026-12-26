@@ -45,6 +45,8 @@ fn rects(list: &DisplayList) -> Vec<(RectPrimitive, Shapes)> {
                     });
                     walk(group.content(), &clips, out);
                 }
+                // Nội dung của canvas.
+                Primitive::Segment(segment) => walk(segment.content(), clips, out),
                 _ => {}
             }
         }

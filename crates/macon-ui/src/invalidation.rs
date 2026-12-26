@@ -1555,13 +1555,8 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
 /// Con có khoá định danh theo khoá, con không khoá theo chỉ số trong các anh em không khoá (quy tắc 2, 3 ở
 /// `runtime`), nên tập id con và thứ tự của chúng đổi **khi và chỉ khi** dãy khoá này đổi. Con không khoá bị
 /// thay nội dung tại cùng chỉ số là thay đổi của chính con đó, không phải của cha.
-fn same_child_keys<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
-    old.children().len() == new.children().len()
-        && old
-            .children()
-            .iter()
-            .zip(new.children())
-            .all(|(a, b)| a.key() == b.key())
+pub(crate) fn same_child_keys<Msg>(old: &[Element<Msg>], new: &[Element<Msg>]) -> bool {
+    old.len() == new.len() && old.iter().zip(new).all(|(a, b)| a.key() == b.key())
 }
 
 /// Phân loại thay đổi của **một** node giữa hai lần `view` (so nông, không đệ quy vào con).
@@ -1631,7 +1626,7 @@ fn unchanged_common<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
         && old.interaction_props().focus_ring_hidden == new.interaction_props().focus_ring_hidden
         && old.layout_props() == new.layout_props()
         && old.style_props() == new.style_props()
-        && same_child_keys(old, new)
+        && same_child_keys(old.children(), new.children())
 }
 
 /// Đường đầy đủ của [`classify`]: phân loại từng phần (loại, dãy khoá con, padding, layout, kiểu dáng, tương tác).
@@ -1640,7 +1635,7 @@ fn classify_fields<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation 
         return Invalidation::STRUCTURE;
     }
     let mut bits = classify_kind(old.kind(), new.kind());
-    if !same_child_keys(old, new) {
+    if !same_child_keys(old.children(), new.children()) {
         bits |= Invalidation::STRUCTURE;
     }
     // Padding đặt tường minh thay padding mặc định của loại widget (`layouts.rs`), nên đổi cờ này đổi layout.

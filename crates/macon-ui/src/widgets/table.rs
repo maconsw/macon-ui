@@ -72,7 +72,8 @@
 //!   Tab. If the active row has been taken out of the built range by the wheel, Tab skips it.
 //! - **State:** if the focused widget's row scrolls out of the built range, the list receives focus. Text being typed
 //!   and scroll offsets inside the widget are lost with the row: values that must be kept are kept by the app.
-//! - A table's `disabled` also disables the widgets in cells. A virtual list or table placed in a cell has no rows.
+//! - A table's `disabled` also disables the widgets in cells. A virtual list or table placed in a cell has no
+//!   rows, and [`UiApp::last_error`](crate::app::UiApp::last_error) reports it.
 //! - Outside a table (a multi-cell row in a bare `VirtualList`) only the column 0 widget is shown, over the whole row.
 //!
 //! # Sorting

@@ -775,7 +775,7 @@ fn audit_walk(
             r.size,
         )
     };
-    for primitive in list.iter() {
+    for primitive in list.iter_flat() {
         match primitive {
             Primitive::Rect(r) => scope.painted.push(Painted {
                 rect: shift(r.rect),
