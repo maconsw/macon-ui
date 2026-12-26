@@ -13,7 +13,7 @@
 //! Vòng focus chỉ vẽ khi focus đến từ bàn phím (#150). Hai dữ kiện ở `UiRuntime`: cách nhập gần nhất ([`note_input_method`]) và
 //! `WidgetState::focus_visible` của widget đang focus.
 //! - Focus đổi, bằng bất kỳ đường nào (Tab, nhấp, `UiCx::focus`, modal mở hay đóng): hiện khi cách nhập gần nhất là bàn phím.
-//!   Chưa có input nào thì coi như bàn phím.
+//!   Chưa có input nào thì coi như bàn phím (#159): focus app đặt lúc khởi động có vòng tới lần nhấn nút con trỏ đầu tiên.
 //! - Nhấn một nút con trỏ: tắt ngay, kể cả khi focus đứng yên. Rê và lăn thì không, trừ rê trên mục menu ([`hover_menu_item`]).
 //! - Focus đứng yên mà bấm phím điều hướng ([`reveals_focus`]) hay phím mà widget dùng ([`key_action`]): bật. Gõ chữ, phím tắt,
 //!   Esc, phím bổ trợ, và phím mà widget giữ cho mình rồi chuyển tiếp cho app thì không.

@@ -14,7 +14,7 @@ Beta (workspace version `0.1.0-beta.1`, on macon-engine `v0.1.0-beta.1`). What i
 
 ## Requirements
 
-- Rust `1.96.0` with rustfmt and clippy, pinned in [`rust-toolchain.toml`](rust-toolchain.toml); edition 2024.
+- Rust `1.101.0` with rustfmt and clippy, pinned in [`rust-toolchain.toml`](rust-toolchain.toml); edition 2024.
 - macon-engine, fetched from git at the commit pinned in [`Cargo.toml`](Cargo.toml). Opening a window or rendering offscreen needs what the engine needs: a GPU with a Vulkan, DX12 or Metal driver, or a software adapter, and system fonts. On headless Linux, CI installs `mesa-vulkan-drivers`, `libvulkan1`, `fonts-dejavu-core` and `fonts-noto-core`.
 - Most tests need neither a GPU nor fonts (see [Testing without a window](#testing-without-a-window)).
 
