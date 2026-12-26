@@ -147,8 +147,10 @@ impl UiCx<'_> {
     ///
     /// Load fonts at the first `Resized` in [`Ui::on_platform_event`], before the first frame, and put the id in the
     /// theme: [`Typography::family`](crate::themes::Typography::family) for the text of the UI,
-    /// [`Typography::mono`](crate::themes::Typography::mono) for monospace text. A file holds one face: load the bold and
-    /// italic files of the family as well, and the engine picks the face from the family name, weight and slant.
+    /// [`Typography::mono`](crate::themes::Typography::mono) for monospace text. A TTF or OTF file holds one face: load the bold
+    /// and italic files of the family as well, and the engine picks the face from the family name, weight and slant.
+    /// A TTC file can hold several faces. All of them are loaded, but the id is that of the first one: the others are
+    /// reached only as weights and slants of its family, and a face of another family has no id.
     ///
     /// `Error::Font` when the data holds no usable face, `Error::Budget` over the engine's limit on fonts. The theme is
     /// then unchanged, so the app keeps its text.

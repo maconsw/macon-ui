@@ -11,6 +11,7 @@ use macon_ui::runtime::UiRuntime;
 use macon_ui::themes::{ElevationLevel, ElevationTokens, Theme};
 use macon_ui::widgets::image::{Image, ImageSource};
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::popup::{Anchor, Popup};
 use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -189,6 +190,47 @@ fn a_raised_button_keeps_the_background_of_its_tone() {
         let (list, _) = draw(&at(button), &theme);
         assert_eq!(shadowed(&list)[0].0.fill, fill, "{tone:?}");
     }
+}
+
+/// Viền `Outline` mặc định (nút phụ, khung của modal và popup) nhận ra được ranh giới, nên viền nhạt của bậc không thay nó.
+#[test]
+fn the_border_of_a_level_does_not_replace_the_default_outline() {
+    let theme = Theme::dark();
+    let content = || {
+        Element::label("x")
+            .width(Length::Fixed(80.0))
+            .height(Length::Fixed(40.0))
+    };
+    let modal = || -> El { Element::modal(Modal::new(content())) };
+    let popup =
+        || -> El { Element::popup(Popup::new(Anchor::Point(Point::new(20.0, 20.0)), content())) };
+    for step in STEPS {
+        assert_eq!(theme.elevation.level(step).border, BorderRole::Decorative);
+        let kinds: [(&str, El); 3] = [
+            ("button", at(Element::button("x", ()).elevation(step))),
+            ("modal", Element::stack(vec![modal().elevation(step)])),
+            ("popup", Element::stack(vec![popup().elevation(step)])),
+        ];
+        for (name, root) in kinds {
+            let (list, _) = draw(&root, &theme);
+            let border = shadowed(&list)[0].0.border.expect(name);
+            assert_eq!(border.color, theme.colors.outline, "{name} {step:?}");
+        }
+        // Loại không có viền mặc định vẫn lấy viền của bậc.
+        for tone in [Tone::Primary, Tone::Danger, Tone::Ghost] {
+            let button = Element::button("x", ()).tone(tone).elevation(step);
+            let (list, _) = draw(&at(button), &theme);
+            let border = shadowed(&list)[0].0.border.expect("viền của bậc");
+            assert_eq!(border.color, theme.colors.border, "{tone:?} {step:?}");
+        }
+    }
+    // Viền tự đặt vẫn thắng viền mặc định.
+    let own = Element::button("x", ())
+        .border(BorderRole::Decorative)
+        .elevation(Elevation::Low);
+    let (list, _) = draw(&at(own), &theme);
+    let border = shadowed(&list)[0].0.border.expect("viền tự đặt");
+    assert_eq!(border.color, theme.colors.border);
 }
 
 #[test]

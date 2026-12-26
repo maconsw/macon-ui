@@ -154,7 +154,7 @@ pub trait UiHost {
         None
     }
     /// Experimental: Loads a font file (TTF, OTF, TTC) from memory like the engine's `Context::load_font`: takes effect
-    /// immediately, and [`UiHost::text_generation`] changes. Default `Err(Error::Font(..))`: the host loads no fonts.
+    /// immediately, and [`UiHost::text_generation`] changes. The id is that of the first face of a TTC. Default `Err(Error::Font(..))`: the host loads no fonts.
     fn load_font(&mut self, font_data: Vec<u8>) -> Result<FontId, Error> {
         let _ = font_data;
         Err(no_fonts())

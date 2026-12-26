@@ -15,7 +15,7 @@
 //! The border follows `StyleProps::border`; when `None`, a `Secondary` button has an `Outline` border and the other
 //! tones have none (a secondary button needs an `outline` border ≥ 3:1 to make its boundary recognizable, WCAG
 //! 1.4.11). [`Element::elevation`](crate::components::Element::elevation) adds shadows under the button, and its border
-//! when there is none; the background stays that of the tone. Disabled (`disabled`): every color is multiplied by the alpha `state_layers.disabled` (WCAG 1.4.3
+//! when there is none (the `Outline` border of a `Secondary` button stays); the background stays that of the tone. Disabled (`disabled`): every color is multiplied by the alpha `state_layers.disabled` (WCAG 1.4.3
 //! exempts disabled controls from contrast) and there is no state layer.
 
 use crate::components::{BorderRole, Elevation, SurfaceRole, Tone};
@@ -52,10 +52,11 @@ pub(crate) fn paint(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {
     let rect = ctx.node.rect;
     let radius = corner_radius(ctx.style, theme.radius.small);
 
-    let border = painter.border_of(match (painter.border_role(ctx.style), ctx.style.tone) {
-        (BorderRole::None, Tone::Secondary) => BorderRole::Outline,
-        (role, _) => role,
-    });
+    let default_border = match ctx.style.tone {
+        Tone::Secondary => BorderRole::Outline,
+        Tone::Primary | Tone::Danger | Tone::Ghost => BorderRole::None,
+    };
+    let border = painter.border_of(painter.border_role(ctx.style, default_border));
     let raised = ctx.style.elevation != Elevation::None;
     if fill.is_some() || border.is_some() || raised {
         let fill = painter.fade(fill.unwrap_or(Color::new(0.0, 0.0, 0.0, 0.0)), disabled);

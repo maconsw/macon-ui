@@ -221,10 +221,7 @@ pub(crate) fn paint(
     };
     let fill = painter.fade(painter.surface_color(surface)?, disabled);
     let border = painter
-        .border_of(match painter.border_role(ctx.style) {
-            BorderRole::None => BorderRole::Outline,
-            role => role,
-        })
+        .border_of(painter.border_role(ctx.style, BorderRole::Outline))
         .map(|(width, color)| (width, painter.fade(color, disabled)));
     let mut frame =
         RectPrimitive::new(content.rect, fill).rounded(corner_radius(ctx.style, radius));

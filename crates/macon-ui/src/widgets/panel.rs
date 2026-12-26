@@ -10,7 +10,7 @@
 //! `Painter::fade`); the background role returned to children is still the original role so children's text color does
 //! not change with it.
 
-use crate::components::SurfaceRole;
+use crate::components::{BorderRole, SurfaceRole};
 use crate::engine::display_list::RectPrimitive;
 use crate::engine::geometry::Color;
 use crate::painter::{NodeCtx, Painter, corner_radius};
@@ -28,7 +28,7 @@ pub(crate) fn paint_surface(
         .surface_color(surface)
         .map(|c| painter.fade(c, disabled));
     let border = painter
-        .border_of(painter.border_role(ctx.style))
+        .border_of(painter.border_role(ctx.style, BorderRole::None))
         .map(|(width, color)| (width, painter.fade(color, disabled)));
     let level = painter.theme.elevation.level(ctx.style.elevation);
     let shadows = level.shadow.is_some() || level.inner_shadow.is_some();

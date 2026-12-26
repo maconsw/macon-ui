@@ -23,6 +23,7 @@ Theme đã nhận `FontFamily::Font(id)` ở `Typography::family` và `Typograph
 ## Giới hạn
 
 - Không gỡ được phông (engine không có API).
+- Tệp TTC: mọi mặt chữ được nạp nhưng `FontId` là của mặt đầu; mặt thuộc họ khác không có id.
 - Danh sách phông dự phòng (`FontConfig`) và họ phông của một phần đoạn chữ chưa đặt được từ UI.
 - `FakeHost` không đo chữ bằng phông đã nạp.
 - Chưa xem trên cửa sổ thật. Test chạy trên `FakeHost` và vòng `headless` thật của engine.

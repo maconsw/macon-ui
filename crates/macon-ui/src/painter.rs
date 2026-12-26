@@ -8,8 +8,8 @@ use std::fmt;
 
 use crate::components::{BorderRole, StyleProps, SurfaceRole};
 use crate::engine::display_list::{
-    ClipGroup, ClipShape, DisplayList, ImagePrimitive, MAX_ROUNDED_CLIP_DEPTH, PathPrimitive,
-    Primitive, RectPrimitive, TextPrimitive,
+    ClipGroup, ClipShape, DisplayList, ImagePrimitive, MAX_CLIP_DEPTH, MAX_ROUNDED_CLIP_DEPTH,
+    PathPrimitive, Primitive, RectPrimitive, TextPrimitive,
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::graphics::effect::BoxShadow;
@@ -263,6 +263,29 @@ pub(crate) fn scale_alpha(color: Color, factor: f32) -> Color {
     )
 }
 
+/// Độ sâu lồng clip của `list`: (mọi nhóm, riêng nhóm bo góc). Cùng cách đếm với `ClipGroup::new` của engine, vốn không công
+/// khai: đi xuyên segment, không vào viewport (clip bên trong nó tính riêng). Danh sách phẳng thì không duyệt.
+fn clip_depths(list: &DisplayList) -> (usize, usize) {
+    if list.depth() == 0 {
+        return (0, 0);
+    }
+    list.iter().fold((0, 0), |(all, rounded), primitive| {
+        let inner = match primitive {
+            Primitive::Clip(group) => group_depths(group),
+            Primitive::Segment(segment) => clip_depths(segment.content()),
+            _ => (0, 0),
+        };
+        (all.max(inner.0), rounded.max(inner.1))
+    })
+}
+
+/// Như [`clip_depths`], tính cả chính nhóm.
+fn group_depths(group: &ClipGroup) -> (usize, usize) {
+    let (all, rounded) = clip_depths(group.content());
+    let round = matches!(group.shape(), ClipShape::RoundedRect { .. });
+    (all + 1, rounded + usize::from(round))
+}
+
 /// Ngữ cảnh vẽ của một nút layout.
 pub(crate) struct NodeCtx<'a> {
     pub(crate) node: &'a LayoutNode,
@@ -393,7 +416,7 @@ impl<'a> Painter<'a> {
     pub(crate) fn add_round(&mut self, ctx: &NodeCtx<'_>, radius: f32) -> Option<usize> {
         let rect = ctx.node.rect;
         let border = self
-            .border_of(self.border_role(ctx.style))
+            .border_of(self.border_role(ctx.style, BorderRole::None))
             .map_or(0.0, |(width, _)| non_negative(width));
         let inner = Rect::new(
             Point::new(rect.origin.x + border, rect.origin.y + border),
@@ -477,16 +500,28 @@ impl<'a> Painter<'a> {
     /// vùng ngoài còn lại chỉ cắt theo hình chữ nhật.
     pub(crate) fn clip_group(&mut self, mut group: ClipGroup) {
         let round = self.round.take();
-        let shapes: Vec<ClipShape> = self.shapes(round).collect();
-        for shape in shapes {
-            let mut content = DisplayList::new();
-            content.push_clip(group.clone());
-            match ClipGroup::new(shape, content) {
-                Ok(wrapped) => group = wrapped,
-                Err(_) => break,
+        self.set_clip(None);
+        if round.is_some() {
+            // `ClipGroup::new` nuốt nội dung khi từ chối, nên tính trước số vùng còn bọc được.
+            let (all, rounded) = group_depths(&group);
+            let room = MAX_CLIP_DEPTH
+                .saturating_sub(all)
+                .min(MAX_ROUNDED_CLIP_DEPTH.saturating_sub(rounded));
+            let shapes: Vec<ClipShape> = self.shapes(round).take(room).collect();
+            for shape in shapes {
+                let mut content = DisplayList::new();
+                content.push_clip(group);
+                group = match ClipGroup::new(shape, content) {
+                    Ok(wrapped) => wrapped,
+                    Err(e) => {
+                        self.deferred
+                            .get_or_insert_with(|| PaintError::Clip(e.to_string()));
+                        self.round = round;
+                        return;
+                    }
+                };
             }
         }
-        self.set_clip(None);
         self.push(Primitive::Clip(group));
         self.round = round;
     }
@@ -599,11 +634,15 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Vai trò viền của phần tử: của chính nó, không có thì của bậc nổi.
-    pub(crate) fn border_role(&self, style: &StyleProps) -> BorderRole {
-        match style.border {
-            BorderRole::None => self.theme.elevation.level(style.elevation).border,
-            own => own,
+    /// Vai trò viền của phần tử: của chính nó, không có thì `default` (viền mặc định của loại phần tử), không có nữa thì
+    /// của bậc nổi. Bậc không thay viền mặc định: viền `Outline` của nút phụ hay modal cần tương phản ≥ 3:1.
+    pub(crate) fn border_role(&self, style: &StyleProps, default: BorderRole) -> BorderRole {
+        match (style.border, default) {
+            (BorderRole::None, BorderRole::None) => {
+                self.theme.elevation.level(style.elevation).border
+            }
+            (BorderRole::None, default) => default,
+            (own, _) => own,
         }
     }
 
@@ -679,6 +718,8 @@ impl<'a> Painter<'a> {
 #[cfg(test)]
 mod allocation_group_tests {
     use super::*;
+    use crate::engine::display_list::{SegmentKey, SegmentPrimitive};
+    use crate::engine::text::TextStyle;
 
     fn rect(x: f32, width: f32) -> Rect {
         Rect::new(Point::new(x, 0.0), Size::new(width, 10.0))
@@ -791,6 +832,94 @@ mod allocation_group_tests {
         let actual = painter.finish().unwrap();
         let expected = [group(a, 1), canvas, group(a, 1)];
         assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+    }
+
+    /// Canvas trong vùng cắt bo góc được chuyển vào các nhóm bọc: chuỗi chữ giữ nguyên địa chỉ, kể cả khi nội dung đã dùng
+    /// một phần (hay hết) giới hạn lồng của engine, trực tiếp hoặc trong một segment.
+    #[test]
+    fn a_canvas_group_in_rounded_clips_is_moved_not_copied() {
+        fn text_and_rounds(list: &DisplayList, rounds: usize) -> Option<(usize, usize)> {
+            list.iter().find_map(|primitive| match primitive {
+                Primitive::Text(t) => Some((t.text.as_ptr().addr(), rounds)),
+                Primitive::Clip(group) => {
+                    let round = matches!(group.shape(), ClipShape::RoundedRect { .. });
+                    text_and_rounds(group.content(), rounds + usize::from(round))
+                }
+                Primitive::Segment(segment) => text_and_rounds(segment.content(), rounds),
+                _ => None,
+            })
+        }
+        let theme = Theme::light();
+        let area = rect(0.0, 10.0);
+        let cases = (0..=MAX_ROUNDED_CLIP_DEPTH)
+            .flat_map(|own| [1, 2].map(|around| (own, around)))
+            .flat_map(|(own, around)| [false, true].map(|segment| (own, around, segment)));
+        for (own, around, segment) in cases {
+            let mut list = DisplayList::new();
+            list.push_text(TextPrimitive::new(
+                Point::new(0.0, 0.0),
+                "chuỗi",
+                Color::BLACK,
+                TextStyle::new(12.0),
+            ));
+            for _ in 0..own {
+                let shape = ClipShape::rounded_rect(area, 2.0);
+                let group = ClipGroup::new(shape, list).unwrap();
+                list = DisplayList::new();
+                list.push_clip(group);
+            }
+            if segment {
+                let inner = SegmentPrimitive::new(SegmentKey(1), list);
+                list = DisplayList::new();
+                list.push_segment(inner);
+            }
+            let (before, _) = text_and_rounds(&list, 0).unwrap();
+            let mut painter = Painter::new(&theme, 1.0);
+            for outer in [None, Some(0)].into_iter().take(around) {
+                painter.rounds.push(Round {
+                    rect: area,
+                    radius: 3.0,
+                    outer,
+                });
+            }
+            painter.set_round(Some(around - 1));
+            painter.clip_group(ClipGroup::new(ClipShape::Rect(area), list).unwrap());
+            let out = painter.finish().unwrap();
+            let (after, rounds) = text_and_rounds(&out, 0).unwrap();
+            let want = (own + around).min(MAX_ROUNDED_CLIP_DEPTH);
+            assert_eq!(rounds, want, "{own}, {around}, segment {segment}");
+            assert_eq!(
+                after, before,
+                "chuỗi bị chép: {own}, {around}, segment {segment}"
+            );
+        }
+    }
+
+    /// Hết chỗ cho nhóm clip lồng nhau (`MAX_CLIP_DEPTH`): bỏ các vùng bo góc ngoài cùng, không lỗi.
+    #[test]
+    fn a_deep_canvas_group_in_rounded_clips_stops_at_the_limit() {
+        let theme = Theme::light();
+        let area = rect(0.0, 10.0);
+        for (own, want) in [(MAX_CLIP_DEPTH, 0), (MAX_CLIP_DEPTH - 1, 1)] {
+            let mut group = ClipGroup::new(ClipShape::Rect(area), DisplayList::new()).unwrap();
+            for _ in 1..own {
+                let mut list = DisplayList::new();
+                list.push_clip(group);
+                group = ClipGroup::new(ClipShape::Rect(area), list).unwrap();
+            }
+            let mut painter = Painter::new(&theme, 1.0);
+            for outer in [None, Some(0)] {
+                painter.rounds.push(Round {
+                    rect: area,
+                    radius: 3.0,
+                    outer,
+                });
+            }
+            painter.set_round(Some(1));
+            painter.clip_group(group);
+            let out = painter.finish().unwrap();
+            assert_eq!(out.depth(), own + want);
+        }
     }
 
     #[test]

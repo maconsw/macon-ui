@@ -18,7 +18,9 @@ nguyên.
 1. **Phần tử chọn bậc, theme quyết định hình.** Một bậc gồm bóng ngoài, bóng trong, nền và viền, nên một theme có thể thể hiện độ nổi bằng bóng mềm,
    bóng cứng lệch, viền, đổi nền, hoặc kết hợp, mà app không sửa `view`.
 2. **Mặc định là `None`**: không phần tử nào tự có bóng, bản vẽ cũ giữ nguyên.
-3. Nền và viền mà phần tử tự đặt thắng bậc, trừ `Surface`: nền của bậc thay nó. Nút giữ nền của `Tone`.
+3. Nền và viền mà phần tử tự đặt thắng bậc, trừ `Surface`: nền của bậc thay nó. Nút giữ nền của `Tone`. Viền
+   `Outline` mặc định của nút `Secondary`, modal và popup cũng thắng viền của bậc: viền `Decorative` của theme tối chỉ đạt 1,92:1 trên nền, dưới mức 3:1
+   của WCAG 1.4.11.
 4. Theme tối có sẵn thêm viền `Decorative`, hai bậc trên dùng `surface_variant`, vì bóng đen khó thấy trên nền tối.
 5. Bóng của vùng cuộn được vẽ theo clip của **tổ tiên**, không theo clip của chính nó.
 6. Đổi bậc chỉ vẽ lại, không tính lại layout. Phần tử `disabled` làm mờ cả bóng.

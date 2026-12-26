@@ -979,7 +979,8 @@ impl<Msg> Element<Msg> {
     /// [`Theme::elevation`](crate::themes::Theme::elevation); default [`Elevation::None`], which changes nothing.
     ///
     /// - The level's background replaces no background or [`SurfaceRole::Surface`]; another
-    ///   [`surface`](Self::surface) is kept. Its border is used when the element has none.
+    ///   [`surface`](Self::surface) is kept. Its border is used when the element has none: the outline that a
+    ///   [`Tone::Secondary`] button, a modal and a popup have by default is kept.
     /// - Works on containers (panel, row, column, stack, scroll areas, lists), labels, rich text, images, buttons, text
     ///   inputs and text areas; on a modal or a popup it raises the frame around the content. A button takes the shadows
     ///   and the border only (its background follows [`tone`](Self::tone)), a text field the shadows and the background.
