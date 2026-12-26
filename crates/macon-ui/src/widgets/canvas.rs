@@ -48,10 +48,11 @@
 //! # Painting
 //!
 //! The painter receives an **absolute** `rect` (already snapped to physical pixels), so thousands of primitives need
-//! not be translated again. The result is **moved** (not cloned) into a `ClipGroup` clipped to `rect` intersected
-//! with the ancestors' clip region. If the rect is empty, or entirely clipped away, the painter is not called. The
-//! only copy is the one kept in the cache (once per painter run); a frame reusing the cache clones it into the output
-//! list until `Arc<DisplayList>` (U-P1) allows sharing.
+//! not be translated again. The result is not copied: the output list gets a `ClipGroup` clipped to `rect` intersected
+//! with the ancestors' clip region, and the group holds one `Primitive::Segment` that shares the result with the cache,
+//! in the frame where the painter ran as in the frames that reuse it. Code that walks the output list reaches the
+//! painter's primitives with `DisplayList::iter_flat` on the content of the group. If the rect is empty, or entirely
+//! clipped away, the painter is not called.
 //!
 //! The painter measures text with [`CanvasPaint::text_size`] (the same measurement as labels) to centre or
 //! right-align. Measuring text does not break the painter's purity: the measurement depends only on the text, text
@@ -119,13 +120,18 @@
 //!   canvas that drops `ime_cursor_area` (even for one frame) has its area forgotten: declaring the same area again
 //!   after the app has set another one still reaches the host.
 
+use std::sync::Arc;
+
 use crate::components::{Element, ElementKind};
-use crate::engine::display_list::{ClipGroup, ClipShape};
+use crate::engine::display_list::{
+    ClipGroup, ClipShape, DisplayList, SegmentKey, SegmentPrimitive,
+};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::Modifiers;
 use crate::engine::platform::PlatformEvent;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::painter::{NodeCtx, PaintEnv, PaintError, Painter};
+use crate::retained::SegmentRole;
 use crate::runtime::UiRuntime;
 use crate::widget_state::canvas::CacheKey;
 
@@ -158,7 +164,8 @@ pub(crate) const NOMINAL_METER: TextMeter<'static> = TextMeter {
     nominal: true,
 };
 
-/// Vẽ canvas của `ctx`: lấy lệnh vẽ từ bộ nhớ đệm hoặc gọi painter, rồi đặt vào một `ClipGroup`.
+/// Vẽ canvas của `ctx`: lấy lệnh vẽ từ bộ nhớ đệm hoặc gọi painter, rồi đặt vào một `ClipGroup` dưới dạng một segment dùng chung
+/// `Arc` với bộ nhớ đệm.
 ///
 /// Gọi sau khi `paint` đã kiểm rect có diện tích và không bị clip hết; hàm này kiểm lại phần giao để chắc chắn
 /// không gọi painter cho vùng rỗng.
@@ -194,9 +201,12 @@ pub(crate) fn paint<Msg>(
     };
     // Widget không có trong runtime (người gọi `paint` chưa `reconcile` cây này) thì không có đời để giữ bộ nhớ đệm,
     // và painter sẽ chạy mỗi lần vẽ: từ chối, không gọi painter.
-    let life = runtime
-        .life(&node.id)
-        .ok_or_else(|| PaintError::NotReconciled(node.id.clone()))?;
+    let segment = runtime
+        .node_id(&node.id)
+        .and_then(|node| runtime.segment_key(node, SegmentRole::Node));
+    let (Some(life), Some(segment)) = (runtime.life(&node.id), segment) else {
+        return Err(PaintError::NotReconciled(node.id.clone()));
+    };
     let store = runtime.canvas_life();
     let list = match store.hit(&life, &key) {
         Some(list) => list,
@@ -210,13 +220,15 @@ pub(crate) fn paint<Msg>(
                 window_focused: key.window_focused,
                 meter,
             };
-            let list = (canvas.painter.0)(&args);
-            store.put(&life, key, list.clone());
+            let list = Arc::new((canvas.painter.0)(&args));
+            store.put(&life, key, Arc::clone(&list));
             list
         }
     };
-    let group =
-        ClipGroup::new(ClipShape::Rect(clip), list).map_err(|e| PaintError::Clip(e.to_string()))?;
+    let mut content = DisplayList::new();
+    content.push_segment(SegmentPrimitive::new(SegmentKey(segment), list));
+    let group = ClipGroup::new(ClipShape::Rect(clip), content)
+        .map_err(|e| PaintError::Clip(e.to_string()))?;
     painter.clip_group(group);
     Ok(())
 }
@@ -317,7 +329,6 @@ pub(crate) fn ime_area_absolute(rect: Rect, local: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::display_list::DisplayList;
     use crate::engine::input::{ButtonState, Key, PointerButton, ScrollDelta};
     use crate::id::WidgetId;
     use crate::widget_state::canvas::{CanvasLife, Life};

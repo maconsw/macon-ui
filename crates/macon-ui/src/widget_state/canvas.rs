@@ -445,20 +445,20 @@ impl CanvasLife {
         self.click_count
     }
 
-    /// Lệnh vẽ đã giữ của đời `life` nếu khoá khớp (clone).
-    pub(crate) fn hit(&self, life: &Life, key: &CacheKey) -> Option<DisplayList> {
+    /// Lệnh vẽ đã giữ của đời `life` nếu khoá khớp (dùng chung, không chép lệnh nào).
+    pub(crate) fn hit(&self, life: &Life, key: &CacheKey) -> Option<Arc<DisplayList>> {
         let slots = self.slots();
         let slot = slots.get(&life.id)?;
         match slot.cached.as_ref() {
             Some((cached, list)) if slot.generation == life.generation && cached == key => {
-                Some(DisplayList::clone(list))
+                Some(Arc::clone(list))
             }
             _ => None,
         }
     }
 
-    pub(crate) fn put(&self, life: &Life, key: CacheKey, list: DisplayList) {
-        slot_of(&mut self.slots(), life).cached = Some((key, Arc::new(list)));
+    pub(crate) fn put(&self, life: &Life, key: CacheKey, list: Arc<DisplayList>) {
+        slot_of(&mut self.slots(), life).cached = Some((key, list));
     }
 
     /// Giữ lại các canvas mà `keep` trả `true`; mục còn lại (widget không còn là canvas trong layout) bị bỏ.
@@ -694,7 +694,7 @@ mod tests {
         let store = CanvasLife::default();
         let size = Size::new(10.0, 10.0);
         let area = rect(1.0, 1.0, 1.0, 1.0);
-        store.put(&life(1), key(), red());
+        store.put(&life(1), key(), Arc::new(red()));
         store.resized(&life(1), size, 1.0);
         store.ime_reported(&life(1), area);
         assert_eq!(store.hit(&life(2), &key()), None, "lệnh vẽ của đời cũ");
@@ -716,8 +716,8 @@ mod tests {
             id: WidgetId::root().positional_child(1),
             generation: 7,
         };
-        store.put(&life(1), key(), red());
-        store.put(&other, key(), red());
+        store.put(&life(1), key(), Arc::new(red()));
+        store.put(&other, key(), Arc::new(red()));
         store.resized(&life(1), size, 1.0);
         store.ime_reported(&life(1), area);
         store.seen = Seen {
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(press(&mut store, &life(1)), 1, "chuỗi nhấp đã huỷ");
         assert_eq!(
             store.hit(&other, &key()),
-            Some(red()),
+            Some(Arc::new(red())),
             "id khác không bị đụng"
         );
     }
@@ -951,21 +951,21 @@ mod tests {
     #[test]
     fn a_cloned_store_does_not_share_writes() {
         let store = CanvasLife::default();
-        store.put(&life(1), key(), red());
+        store.put(&life(1), key(), Arc::new(red()));
         let mut clone = store.clone();
         assert_eq!(
             clone.hit(&life(1), &key()),
-            Some(red()),
+            Some(Arc::new(red())),
             "clone mang theo mục"
         );
         clone.retire(&[id()]);
-        clone.put(&life(1), key(), DisplayList::new());
+        clone.put(&life(1), key(), Arc::new(DisplayList::new()));
         clone.resized(&life(1), Size::new(5.0, 5.0), 1.0);
         let area = rect(1.0, 1.0, 1.0, 1.0);
         clone.ime_delivered(&life(1), area);
         assert_eq!(
             store.hit(&life(1), &key()),
-            Some(red()),
+            Some(Arc::new(red())),
             "bản gốc giữ lệnh vẽ của nó"
         );
         assert!(
@@ -980,7 +980,10 @@ mod tests {
             store.ime_changed(&life(1), area),
             "vùng IME giao ở bản clone không thuộc bản gốc"
         );
-        assert_eq!(clone.hit(&life(1), &key()), Some(DisplayList::new()));
+        assert_eq!(
+            clone.hit(&life(1), &key()),
+            Some(Arc::new(DisplayList::new()))
+        );
     }
 
     #[test]
@@ -1004,8 +1007,8 @@ mod tests {
         let store = CanvasLife::default();
         let mut first = key();
         first.paint_key = 1;
-        store.put(&life(1), first.clone(), red());
-        assert_eq!(store.hit(&life(1), &first), Some(red()));
+        store.put(&life(1), first.clone(), Arc::new(red()));
+        assert_eq!(store.hit(&life(1), &first), Some(Arc::new(red())));
         let mut other = first;
         other.pressed = true;
         assert_eq!(store.hit(&life(1), &other), None);
@@ -1022,8 +1025,8 @@ mod tests {
         let store = CanvasLife::default();
         let mut first = key();
         first.text_generation = 7;
-        store.put(&life(1), first.clone(), red());
-        assert_eq!(store.hit(&life(1), &first), Some(red()));
+        store.put(&life(1), first.clone(), Arc::new(red()));
+        assert_eq!(store.hit(&life(1), &first), Some(Arc::new(red())));
         let mut other = first.clone();
         other.text_generation = 8;
         assert_eq!(store.hit(&life(1), &other), None);

@@ -53,7 +53,7 @@ pub enum VirtualRow<Msg> {
     },
     /// Multi-cell row (U-TABLE), not part of a group.
     Cells(TableRow<Msg>),
-    /// Any element, for example a chat message; see [`VirtualRow::content`].
+    /// An element, for example a chat message; see [`VirtualRow::content`].
     Content {
         /// Key of the row.
         key: Key,
@@ -68,6 +68,9 @@ impl<Msg> VirtualRow<Msg> {
     ///
     /// The row draws nothing itself, not even when it is hovered, and sends no message; the widgets in `content` work as
     /// usual. The arrow keys still move the active row and its focus ring.
+    ///
+    /// Exception: a virtual list or a `Table` inside `content` shows no rows, and
+    /// [`UiApp::last_error`](crate::app::UiApp::last_error) reports it.
     pub fn content(key: impl Into<Key>, content: Element<Msg>) -> Self {
         Self::Content {
             key: key.into(),

@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 use macon_ui::app::{UiApp, UiCx, UiHost};
 use macon_ui::components::{Element, KeyCapture, TextRole};
 use macon_ui::engine::display_list::{
-    ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive, TextPrimitive,
+    ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive, SegmentKey,
+    TextPrimitive,
 };
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{
@@ -32,7 +33,8 @@ use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout};
 use macon_ui::paint::{PaintError, PaintInput, paint};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui, UiRuntime};
-use macon_ui::testing::{FakeHost, Harness, assert_golden, dump_display_list};
+use macon_ui::styles::audit_text_contrast;
+use macon_ui::testing::{FakeHost, Harness, assert_golden, audit_text_sizes, dump_display_list};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
@@ -203,8 +205,9 @@ fn clip_rect(group: &ClipGroup) -> Rect {
     r
 }
 
+/// Kể cả hình trong segment của canvas.
 fn rect_prims(list: &DisplayList) -> Vec<RectPrimitive> {
-    list.iter()
+    list.iter_flat()
         .filter_map(|p| match p {
             Primitive::Rect(r) => Some(r.clone()),
             _ => None,
@@ -212,8 +215,21 @@ fn rect_prims(list: &DisplayList) -> Vec<RectPrimitive> {
         .collect()
 }
 
+/// Khoá và danh sách lệnh của mỗi canvas trong khung: segment duy nhất trong nhóm clip của nó.
+fn shared_lists(list: &DisplayList) -> Vec<(SegmentKey, Arc<DisplayList>)> {
+    clips(list)
+        .into_iter()
+        .filter_map(|group| match group.content().iter().next() {
+            Some(Primitive::Segment(segment)) => {
+                Some((segment.key(), Arc::clone(segment.content())))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn clip_depth(list: &DisplayList) -> usize {
-    list.iter()
+    list.iter_flat()
         .map(|p| match p {
             Primitive::Clip(group) => 1 + clip_depth(group.content()),
             _ => 0,
@@ -284,6 +300,85 @@ fn result_is_wrapped_in_a_clip_group_of_the_canvas_rect() {
     let inner = rect_prims(groups[0].content());
     assert_eq!(inner.len(), 1, "nội dung của painter");
     assert_eq!(inner[0].rect, rect(10.0, 10.0, 40.0, 20.0));
+}
+
+/// Địa chỉ vùng nhớ của các chữ trong khung: lệnh bị chép thì chữ nằm ở địa chỉ khác (khung kia còn sống).
+fn text_addresses(list: &DisplayList) -> Vec<usize> {
+    list.iter_flat()
+        .flat_map(|p| match p {
+            Primitive::Text(t) => vec![t.text.as_ptr().addr()],
+            Primitive::Clip(group) => text_addresses(group.content()),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// Lệnh painter trả ra tới danh sách vẽ mà không bị chép: ở khung painter chạy, và ở khung dùng lại bộ nhớ đệm.
+#[test]
+fn the_painted_commands_are_never_copied() {
+    let made = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&made);
+    let canvas = Canvas::new(move |p: &CanvasPaint<'_>| {
+        let mut list = DisplayList::new();
+        list.push_text(TextPrimitive::new(
+            p.rect.origin,
+            "chữ của canvas",
+            Color::BLACK,
+            TextStyle::new(14.0),
+        ));
+        log.lock().unwrap().push(text_addresses(&list));
+        list
+    });
+    let scene = Scene::new(El::canvas(canvas), (200.0, 100.0));
+    let (miss, hit) = (scene.paint(), scene.paint());
+    let made = made.lock().unwrap();
+    assert_eq!(made.len(), 1, "khung sau dùng lại bộ nhớ đệm");
+    assert_eq!(made[0].len(), 1);
+    assert_eq!(text_addresses(&miss), made[0], "khung painter chạy");
+    assert_eq!(text_addresses(&hit), made[0], "khung dùng lại");
+}
+
+/// Các công cụ của `testing` thấy lệnh của canvas như thể chúng nằm thẳng trong nhóm clip.
+#[test]
+fn the_audits_and_the_dump_see_what_the_painter_drew() {
+    let canvas = Canvas::new(|p: &CanvasPaint<'_>| {
+        let mut list = DisplayList::new();
+        let style = TextStyle::new(5.0);
+        let color = p.theme.colors.background;
+        list.push_text(TextPrimitive::new(p.rect.origin, "mờ", color, style));
+        list
+    });
+    let scene = Scene::new(El::canvas(canvas), (200.0, 100.0));
+    let list = scene.paint();
+    assert_eq!(audit_text_sizes(&list, 11.0).len(), 1);
+    let clear = scene.theme.colors.background;
+    assert_eq!(audit_text_contrast(&list, clear).len(), 1);
+    let dump = dump_display_list(&list);
+    assert!(dump.contains("\n  text 0.00,0.00 \"mờ\""), "{dump}");
+    assert!(!dump.contains("other"), "{dump}");
+}
+
+/// Khoá segment khác nhau giữa các canvas và giữ nguyên qua các khung, kể cả khi painter chạy lại: engine ghép theo khoá, và
+/// khoá trùng làm mọi khung bị tính là đổi toàn bộ.
+#[test]
+fn every_canvas_has_its_own_stable_segment_key() {
+    let (a, b) = (Probe::default(), Probe::default());
+    let root = |key| {
+        El::column(vec![
+            El::canvas(a.canvas().paint_key(key)),
+            El::canvas(b.canvas()),
+        ])
+    };
+    let mut scene = Scene::new(root(0), (200.0, 100.0));
+    let first = shared_lists(&scene.paint());
+    assert_eq!(first.len(), 2);
+    assert_ne!(first[0].0, first[1].0);
+    scene.root = root(1);
+    let second = shared_lists(&scene.paint());
+    assert_eq!((a.calls(), b.calls()), (2, 1));
+    assert_eq!([second[0].0, second[1].0], [first[0].0, first[1].0]);
+    assert!(!Arc::ptr_eq(&second[0].1, &first[0].1), "painter chạy lại");
+    assert!(Arc::ptr_eq(&second[1].1, &first[1].1), "không đổi");
 }
 
 #[test]
@@ -1016,7 +1111,7 @@ fn canvas_12k_primitives() {
             .collect(),
     );
 
-    // Khung trượt: runtime mới, painter chạy (xây 12k, giữ một bản clone, chuyển bản gốc vào ClipGroup).
+    // Khung trượt: runtime mới, painter chạy (xây 12k, đầu ra và bộ nhớ đệm dùng chung một bản).
     let miss = median(
         (0..RUNS)
             .map(|_| {
@@ -1024,13 +1119,13 @@ fn canvas_12k_primitives() {
                 let t = Instant::now();
                 let list = scene.paint();
                 let d = t.elapsed();
-                assert_eq!(clips(&list)[0].content().len(), 12_000);
+                assert_eq!(shared_lists(&list)[0].1.len(), 12_000);
                 d
             })
             .collect(),
     );
 
-    // Khung trúng: bộ nhớ đệm khớp, chỉ clone vào danh sách đầu ra.
+    // Khung trúng: bộ nhớ đệm khớp, đầu ra dùng chung danh sách đã giữ.
     let warm = Scene::new(heavy(), (1000.0, 900.0));
     warm.paint();
     let hit = median(
@@ -1039,7 +1134,7 @@ fn canvas_12k_primitives() {
                 let t = Instant::now();
                 let list = warm.paint();
                 let d = t.elapsed();
-                assert_eq!(clips(&list)[0].content().len(), 12_000);
+                assert_eq!(shared_lists(&list)[0].1.len(), 12_000);
                 d
             })
             .collect(),
@@ -1055,7 +1150,7 @@ fn canvas_12k_primitives() {
     );
     println!("  paint() khung trúng (dùng lại bộ nhớ đệm): {hit:?}");
     println!(
-        "    phần canvas thêm (clone vào đầu ra)   : {:?}",
+        "    phần canvas thêm ngoài nền gốc         : {:?}",
         hit.saturating_sub(baseline)
     );
 }

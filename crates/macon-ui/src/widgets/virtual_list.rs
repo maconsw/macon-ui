@@ -65,8 +65,8 @@
 //!
 //! # Rows of different heights (#158)
 //!
-//! With [`RowHeight::Estimated`] every row is as tall as its content; [`VirtualRow::content`] puts any element in a row. A
-//! chat:
+//! With [`RowHeight::Estimated`] every row is as tall as its content; [`VirtualRow::content`] puts an element in a row (not
+//! another virtual list or a table, see "Limitations"). A chat:
 //!
 //! ```
 //! use std::sync::Arc;
@@ -120,6 +120,10 @@
 //!   that are unreachable (End stops at the last reachable row). With [`RowHeight::Estimated`] what counts is the sum of the
 //!   heights, and the content after the limit cannot be scrolled to.
 //! - The rows of a `Table` have equal height.
+//! - **No virtual list or `Table` inside a row**, neither in [`VirtualRow::content`] nor in a table cell, at any depth: it
+//!   shows no rows (a table shows only its header). The frame is still drawn, and
+//!   [`UiApp::last_error`](crate::app::UiApp::last_error) says which list it is ([`VirtualListError::Nested`]). Use
+//!   [`ListView`](crate::widgets::list::ListView) or a column for a short list inside a row.
 //! - `UiCx::scroll_into_view` cannot show a row that is not built: it has no node.
 //! - A row that leaves the built range and comes back is a **new** row: click a row, scroll it far away, back, and
 //!   click again within 500 ms and the second is a single click, not a double-click (`ListView` counts a double-click).
@@ -158,7 +162,7 @@ use crate::id::{Key, Segment, WidgetId};
 use crate::layouts::{
     LayoutInput, LayoutNode, LayoutTree, Length, effective_offset, virtual_row_rect,
 };
-use crate::runtime::{ResolvedTree, UiRuntime, elements};
+use crate::runtime::{OldRows, ResolvedTree, UiRuntime, elements};
 use crate::widget_state::scroll::Hold;
 use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use crate::widgets::list::{self, EntryFacts, FactKind, Group, ListEntry, RowSource};
@@ -185,6 +189,12 @@ pub enum VirtualListError {
         /// Index of the row.
         index: usize,
     },
+    /// The list `id` (also the rows of a `Table`) is inside a row of another virtual list, where it cannot show its rows.
+    /// The frame is shown, with that list empty.
+    Nested {
+        /// Id of the inner list.
+        id: WidgetId,
+    },
 }
 
 impl fmt::Display for VirtualListError {
@@ -193,6 +203,10 @@ impl fmt::Display for VirtualListError {
             Self::KeyMismatch { index } => {
                 write!(f, "key_of({index}) differs from the key of row({index})")
             }
+            Self::Nested { id } => write!(
+                f,
+                "the virtual list or table rows {id} are inside a row of another virtual list and stay empty"
+            ),
         }
     }
 }
@@ -301,30 +315,53 @@ pub(crate) fn missing<Msg>(
     out
 }
 
-/// Gọi `f` với thứ tự, id và mô tả của mỗi danh sách ảo được dựng hàng của `tree`. Cây không có danh sách ảo chỉ tốn một lượt so tên
-/// loại.
+/// Gọi `f` với thứ tự, id và mô tả của mỗi danh sách ảo được dựng hàng của `tree`.
 fn each_list<Msg>(
     tree: &ResolvedTree<'_, Msg>,
     mut f: impl FnMut(usize, &WidgetId, &VirtualList<Msg>),
+) {
+    let mut nth = 0;
+    each_virtual(tree, |id, list, nested| {
+        if !nested {
+            f(nth, id, list);
+            nth += 1;
+        }
+    });
+}
+
+/// Danh sách ảo đầu tiên của `tree` có hàng mà không hiện được hàng nào, vì nó nằm trong hàng của một danh sách ảo khác.
+pub(crate) fn nested<Msg>(tree: &ResolvedTree<'_, Msg>) -> Option<VirtualListError> {
+    let mut found = None;
+    each_virtual(tree, |id, list, nested| {
+        if nested && list.total > 0 && found.is_none() {
+            found = Some(VirtualListError::Nested { id: id.clone() });
+        }
+    });
+    found
+}
+
+/// Gọi `f` với id, mô tả của mỗi danh sách ảo của `tree` và việc nó có nằm trong hàng của danh sách ảo khác không. Cây không có
+/// danh sách ảo chỉ tốn một lượt so tên loại.
+fn each_virtual<'t, Msg>(
+    tree: &'t ResolvedTree<'_, Msg>,
+    mut f: impl FnMut(&'t WidgetId, &'t VirtualList<Msg>, bool),
 ) {
     let widgets = tree.widgets();
     if !widgets.iter().any(|widget| widget.tag == VIRTUAL_TAG) {
         return;
     }
-    let mut nth = 0;
     // Danh sách ảo trong hàng của một danh sách ảo (widget trong ô) không có hàng nào: `fill` không đi vào các hàng nó dựng, nên
-    // cũng không đếm ở đây.
+    // `each_list` cũng không đếm nó.
     let mut outer: Option<&WidgetId> = None;
     for (widget, element) in widgets.iter().zip(elements(tree.root())) {
         let ElementKind::VirtualList(list) = element.kind() else {
             continue;
         };
-        if outer.is_some_and(|outer| widget.id.is_descendant_of(outer)) {
-            continue;
+        let nested = outer.is_some_and(|outer| widget.id.is_descendant_of(outer));
+        if !nested {
+            outer = Some(&widget.id);
         }
-        outer = Some(&widget.id);
-        f(nth, &widget.id, list);
-        nth += 1;
+        f(&widget.id, list, nested);
     }
 }
 
@@ -659,12 +696,28 @@ fn disabled_tree<Msg>(mut element: Element<Msg>) -> Element<Msg> {
     element.disabled(true)
 }
 
-/// Thay con của các danh sách ảo trong `windows` (theo thứ tự cây) bằng các hàng của dải; danh sách khác giữ con. Vô hiệu của
-/// danh sách được chép xuống hàng (hàng không thừa hưởng, xem `Element::disabled`). Lỗi thì `tree` dở dang: nơi gọi bỏ nó.
+/// Thay con của các danh sách ảo trong `windows` (theo thứ tự cây) bằng các hàng của dải, ngay trên `tree`; danh sách khác giữ con. Trả
+/// các con cũ. Vô hiệu của danh sách được chép xuống hàng (hàng không thừa hưởng, xem `Element::disabled`). Lỗi thì `tree` như cũ.
 pub(crate) fn fill<Msg>(
     tree: &mut Element<Msg>,
     windows: &[Window],
     calls: &mut VirtualCalls,
+) -> Result<OldRows<Msg>, VirtualListError> {
+    let mut old = OldRows::new();
+    match fill_into(tree, windows, calls, &mut old) {
+        Ok(()) => Ok(old),
+        Err(e) => {
+            old.restore(tree);
+            Err(e)
+        }
+    }
+}
+
+fn fill_into<Msg>(
+    tree: &mut Element<Msg>,
+    windows: &[Window],
+    calls: &mut VirtualCalls,
+    old: &mut OldRows<Msg>,
 ) -> Result<(), VirtualListError> {
     let mut left = windows.iter().peekable();
     let mut nth = 0;
@@ -676,7 +729,7 @@ pub(crate) fn fill<Msg>(
         if let ElementKind::VirtualList(list) = element.kind() {
             if let Some(window) = left.next_if(|window| window.nth == nth) {
                 let rows = build_rows(list, window, element.style_props().disabled, calls)?;
-                *element.children_mut() = rows;
+                old.replace(element, rows);
             }
             nth += 1;
             continue;

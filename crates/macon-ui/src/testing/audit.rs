@@ -42,7 +42,7 @@ pub fn audit_text_sizes(list: &DisplayList, min: f32) -> Vec<TextSizeIssue> {
 }
 
 fn collect(list: &DisplayList, min: f32, issues: &mut Vec<TextSizeIssue>) {
-    for primitive in list.iter() {
+    for primitive in list.iter_flat() {
         match primitive {
             Primitive::Text(text) => {
                 let bad = |size: f32| !(size.is_finite() && size > 0.0 && size >= min);
