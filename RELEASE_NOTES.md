@@ -87,6 +87,7 @@ The limits of each widget are in the [README](README.md#known-limits); those of 
 - `UiHost` has the same three methods with defaults that return `Error::Font` (or `None`): existing hosts still compile. `testing::FakeHost` loads real font files, but its text measure does not use them.
 - **Elevation** (experimental): `Element::elevation(Elevation::Low)`, `Medium` or `High` raises an element. The look comes from the new `Theme::elevation`: each `ElevationLevel` has an outer shadow, an inner shadow, a background and a border, so a theme can use soft shadows, sharp offset shadows, borders or lighter backgrounds without a change in `view`. The default is `Elevation::None`: nothing changes until the application asks. New field `StyleProps::elevation`. Not checked on a real window.
 - **Rounded corners cut the content** (experimental): `Element::clip_children(true)` cuts the children of a card, column or scroll area at its rounded corners, inside its border, for a picture or a coloured header that reaches the edge. It is off by default. The focus ring is never cut. New field `LayoutProps::clip_children`. At most four rounded cuts work inside each other.
+- **Fully round corners** (experimental): new field `RadiusTokens::full`, set to `RadiusTokens::FULL`. `Element::radius(theme.radius.full)` makes a button a pill and a square picture a circle, whatever its size. The built-in themes use it nowhere.
 - `testing::dump_display_list` prints ` shadow=` and ` inner_shadow=` for rectangles that have them. Other lines are unchanged.
 
 ### Changed

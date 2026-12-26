@@ -3542,6 +3542,11 @@
             "tests": 1
           },
           {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 1
+          },
+          {
             "file": "tests/switch.rs",
             "match": "import",
             "tests": 15
@@ -6970,6 +6975,11 @@
             "tests": 1
           },
           {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 1
+          },
+          {
             "file": "tests/switch.rs",
             "match": "import",
             "tests": 15
@@ -7236,6 +7246,11 @@
             "file": "tests/split.rs",
             "match": "import",
             "tests": 17
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 1
           },
           {
             "file": "tests/tabs.rs",
@@ -8389,6 +8404,11 @@
           },
           {
             "file": "tests/split_table.rs",
+            "match": "import",
+            "tests": 1
+          },
+          {
+            "file": "tests/style_tokens.rs",
             "match": "import",
             "tests": 1
           },
@@ -10519,7 +10539,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 540,
+          "line": 550,
           "name": "ControlTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10527,7 +10547,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 351,
+          "line": 361,
           "name": "ElevationLevel",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10535,7 +10555,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 401,
+          "line": 411,
           "name": "ElevationTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10543,7 +10563,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 630,
+          "line": 640,
           "name": "MotionTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10559,7 +10579,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 439,
+          "line": 449,
           "name": "SpacingTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10575,7 +10595,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 663,
+          "line": 673,
           "name": "Theme",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10583,7 +10603,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 475,
+          "line": 485,
           "name": "Typography",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10713,11 +10733,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 336,
+          "line": 340,
           "methods": [
             {
               "class": "production",
-              "line": 338,
+              "line": 347,
               "name": "new",
               "vis": "pub"
             }
@@ -10729,11 +10749,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 362,
+          "line": 372,
           "methods": [
             {
               "class": "production",
-              "line": 367,
+              "line": 377,
               "name": "new",
               "vis": "pub"
             }
@@ -10745,17 +10765,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 410,
+          "line": 420,
           "methods": [
             {
               "class": "production",
-              "line": 412,
+              "line": 422,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 417,
+              "line": 427,
               "name": "level",
               "vis": "pub"
             }
@@ -10767,11 +10787,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 452,
+          "line": 462,
           "methods": [
             {
               "class": "production",
-              "line": 467,
+              "line": 477,
               "name": "new",
               "vis": "pub"
             }
@@ -10783,41 +10803,41 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 494,
+          "line": 504,
           "methods": [
             {
               "class": "production",
-              "line": 500,
+              "line": 510,
               "name": "caption_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 505,
+              "line": 515,
               "name": "body_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 510,
+              "line": 520,
               "name": "title_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 515,
+              "line": 525,
               "name": "headline_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 520,
+              "line": 530,
               "name": "mono_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 526,
+              "line": 536,
               "name": "style_for",
               "vis": "pub"
             }
@@ -10829,17 +10849,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 576,
+          "line": 586,
           "methods": [
             {
               "class": "production",
-              "line": 582,
+              "line": 592,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 615,
+              "line": 625,
               "name": "target_sizes",
               "vis": "pub"
             }
@@ -10851,11 +10871,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 641,
+          "line": 651,
           "methods": [
             {
               "class": "production",
-              "line": 643,
+              "line": 653,
               "name": "new",
               "vis": "pub"
             }
@@ -10867,17 +10887,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 682,
+          "line": 692,
           "methods": [
             {
               "class": "production",
-              "line": 684,
+              "line": 694,
               "name": "light",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 724,
+              "line": 734,
               "name": "dark",
               "vis": "pub"
             }
@@ -10889,11 +10909,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 819,
+          "line": 830,
           "methods": [
             {
               "class": "production",
-              "line": 821,
+              "line": 832,
               "name": "default",
               "vis": ""
             }
@@ -11102,6 +11122,11 @@
             "file": "tests/split_input.rs",
             "match": "import",
             "tests": 37
+          },
+          {
+            "file": "tests/style_tokens.rs",
+            "match": "import",
+            "tests": 1
           },
           {
             "file": "tests/switch.rs",

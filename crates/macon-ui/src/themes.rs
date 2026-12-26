@@ -331,16 +331,26 @@ pub struct RadiusTokens {
     pub medium: f32,
     /// Large (dialogs).
     pub large: f32,
+    /// Fully round (pill buttons, round pictures): [`RadiusTokens::FULL`]. Use it with
+    /// [`Element::radius`](crate::components::Element::radius), or assign it to another level, for example `small` for
+    /// every button and input.
+    pub full: f32,
 }
 
 impl RadiusTokens {
-    /// Experimental: Build from four radii (dp): none, small, medium, large.
+    /// Experimental: A radius larger than half of any element: the engine limits a radius to half of the shorter side, so
+    /// the short ends become half circles, and a square becomes a circle.
+    pub const FULL: f32 = 9999.0;
+
+    /// Experimental: Build from four radii (dp): none, small, medium, large. `full` is [`RadiusTokens::FULL`]; assign the
+    /// field to change it.
     pub const fn new(none: f32, small: f32, medium: f32, large: f32) -> Self {
         Self {
             none,
             small,
             medium,
             large,
+            full: Self::FULL,
         }
     }
 }
@@ -772,6 +782,7 @@ impl Theme {
                 small: 4.0,
                 medium: 8.0,
                 large: 16.0,
+                full: RadiusTokens::FULL,
             },
             spacing: SpacingTokens {
                 xs: 4.0,
