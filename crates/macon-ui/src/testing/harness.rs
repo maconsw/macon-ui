@@ -1,12 +1,13 @@
 //! [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::app::{EventScope, UiApp};
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use crate::engine::platform::PlatformEvent;
+use crate::engine::time::Instant;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutTree, TextMeasure};
 use crate::runtime::Ui;

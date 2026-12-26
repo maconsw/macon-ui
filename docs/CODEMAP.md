@@ -135,13 +135,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Vec` (`src/widgets/list.rs:411`), `VirtualRows` (`src/widgets/virtual_list.rs:787`)
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
-  - Cài đặt: `HostMeasure` (`src/app.rs:622`), `HostText` (`src/app.rs:656`), `Context` (`src/host.rs:261`), `UiHost + '_` (`src/host.rs:269`), `TextSystem` (`src/host.rs:275`), `FixedAdvanceMeasure` (`src/layouts.rs:115`), `PlainText` (`src/layouts/rich.rs:30`), `FakeHost` (`src/testing/host.rs:366`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:622`), `HostText` (`src/app.rs:656`), `Context` (`src/host.rs:261`), `UiHost + '_` (`src/host.rs:269`), `TextSystem` (`src/host.rs:275`), `FixedAdvanceMeasure` (`src/layouts.rs:115`), `PlainText` (`src/layouts/rich.rs:30`), `FakeHost` (`src/testing/host.rs:367`)
 - `Ui` (`runtime`, `src/runtime.rs:328`, `pub`)
   - `fn`: `update` L333, `view` L336, `theme` L339, `on_message` L344, `on_key` L361, `on_platform_event` L382
-  - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:421`) (test-only), `Flaky` (`src/invalidation_model.rs:1870`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2346`) (test-only), `Field` (`src/invalidation_model.rs:2424`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2534`) (test-only), `Note` (`src/invalidation_model.rs:2664`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3418`) (test-only), `TableApp` (`src/invalidation_model.rs:3697`) (test-only), `WrapSplit` (`src/invalidation_model.rs:3833`) (test-only), `SpecApp` (`src/retained_model.rs:674`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
+  - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:120`) (test-only), `App` (`src/invalidation_model.rs:421`) (test-only), `Flaky` (`src/invalidation_model.rs:1870`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2346`) (test-only), `Field` (`src/invalidation_model.rs:2424`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2534`) (test-only), `Note` (`src/invalidation_model.rs:2664`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3418`) (test-only), `TableApp` (`src/invalidation_model.rs:3697`) (test-only), `WrapSplit` (`src/invalidation_model.rs:3833`) (test-only), `SpecApp` (`src/retained_model.rs:674`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
 - `UiHost` (`host`, `src/host.rs:50`, `pub`)
   - `fn`: `measure_text` L52, `request_redraw` L54, `request_redraw_after` L57, `set_timer_after` L59, `cancel_timer` L68, `set_redraw_mode` L70, `draw` L72, `set_cursor` L74, `set_ime_cursor_area` L77, `proxy` L79, `exit` L81, `text_generation` L90, `caret_metrics` L99, `set_clipboard_text` L115, `request_clipboard_text` L135, `set_ime_allowed` L142, `window_command` L148, `system_theme` L153, `create_texture` L159, `update_texture` L165, `destroy_texture` L175, `max_texture_dimension` L180
-  - Cài đặt: `RaceHost` (`src/app/timer_model.rs:241`) (test-only), `Context` (`src/host.rs:190`), `FakeHost` (`src/testing/host.rs:372`)
+  - Cài đặt: `RaceHost` (`src/app/timer_model.rs:242`) (test-only), `Context` (`src/host.rs:190`), `FakeHost` (`src/testing/host.rs:373`)
 
 ## app
 
@@ -1056,15 +1056,15 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `pub use`: `FakeClipboardWrite` L26, `FakeHost` L26, `FiredTimer` L26, `Harness` L25, `HarnessBuilder` L25, `ScriptedRun` L27, `TargetIssue` L28, `TextSizeIssue` L24, `audit_targets` L28, `audit_text_sizes` L24, `click_events` L27, `run_scripted` L27, `run_scripted_app` L27
 - Phương thức (`impl Type`):
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
-  - `Harness` (`src/testing/harness.rs:49`): `new` L56, `builder` L62, `with_focus_escape` L89, `send` L98, `send_before_redraw` L108, `post` L125, `click` L148, `click_at` L164, `press` L184, `key` L201, `type_text` L214, `ime_preedit` L219, `hover` L227, `scroll_at` L233, `put_clipboard` L241, `set_clipboard_available` L247, `set_clipboard_write` L253, `window_focus` L259, `focused` L264, `click_count` L269, `interactive_ids` L276, `advance` L292, `render` L345, `presented` L359, `exited` L365, `redraw_count` L370, `view_count` L375, `draw_count` L380, `app` L385, `app_mut` L391, `ui_app` L396, `layout` L423, `rect_of` L428, `host` L433
-  - `HarnessBuilder` (`src/testing/harness.rs:502`): `scale` L508, `measure` L516, `caret_metrics` L523, `start` L533
-  - `FakeHost` (`src/testing/host.rs:108`): `new` L110, `with_measure` L115, `set_caret_metrics` L146, `now` L157, `advance` L163, `next_deadline` L169, `advance_to` L176, `take_redraw_request` L192, `pending_draw` L200, `take_draw` L207, `end_event` L217, `ime_allowed_calls` L231, `ime_area` L236, `cursor` L241, `exited` L246, `set_system_theme` L251, `redraw_mode` L256, `pending_timers` L261, `begin_event` L271, `take_clipboard_answer` L292, `clipboard` L311, `put_clipboard` L316, `set_clipboard_available` L324, `set_clipboard_write` L330
+  - `Harness` (`src/testing/harness.rs:50`): `new` L57, `builder` L63, `with_focus_escape` L90, `send` L99, `send_before_redraw` L109, `post` L126, `click` L149, `click_at` L165, `press` L185, `key` L202, `type_text` L215, `ime_preedit` L220, `hover` L228, `scroll_at` L234, `put_clipboard` L242, `set_clipboard_available` L248, `set_clipboard_write` L254, `window_focus` L260, `focused` L265, `click_count` L270, `interactive_ids` L277, `advance` L293, `render` L346, `presented` L360, `exited` L366, `redraw_count` L371, `view_count` L376, `draw_count` L381, `app` L386, `app_mut` L392, `ui_app` L397, `layout` L424, `rect_of` L429, `host` L434
+  - `HarnessBuilder` (`src/testing/harness.rs:503`): `scale` L509, `measure` L517, `caret_metrics` L524, `start` L534
+  - `FakeHost` (`src/testing/host.rs:109`): `new` L111, `with_measure` L116, `set_caret_metrics` L147, `now` L158, `advance` L164, `next_deadline` L170, `advance_to` L177, `take_redraw_request` L193, `pending_draw` L201, `take_draw` L208, `end_event` L218, `ime_allowed_calls` L232, `ime_area` L237, `cursor` L242, `exited` L247, `set_system_theme` L252, `redraw_mode` L257, `pending_timers` L262, `begin_event` L272, `take_clipboard_answer` L293, `clipboard` L312, `put_clipboard` L317, `set_clipboard_available` L325, `set_clipboard_write` L331
 - `impl Trait for Type`:
-  - `std::fmt::Debug for Harness` (`src/testing/harness.rs:552`): `fmt`
-  - `Default for FakeHost` (`src/testing/host.rs:341`): `default`
-  - `std::fmt::Debug for FakeHost` (`src/testing/host.rs:347`): `fmt`
-  - `TextMeasure for FakeHost` (`src/testing/host.rs:366`): `measure`
-  - `UiHost for FakeHost` (`src/testing/host.rs:372`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_allowed`, `set_ime_cursor_area`, `proxy`, `exit`, `system_theme`, `text_generation`, `caret_metrics`, `set_clipboard_text`, `request_clipboard_text`
+  - `std::fmt::Debug for Harness` (`src/testing/harness.rs:553`): `fmt`
+  - `Default for FakeHost` (`src/testing/host.rs:342`): `default`
+  - `std::fmt::Debug for FakeHost` (`src/testing/host.rs:348`): `fmt`
+  - `TextMeasure for FakeHost` (`src/testing/host.rs:367`): `measure`
+  - `UiHost for FakeHost` (`src/testing/host.rs:373`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_allowed`, `set_ime_cursor_area`, `proxy`, `exit`, `system_theme`, `text_generation`, `caret_metrics`, `set_clipboard_text`, `request_clipboard_text`
   - `App for Counting` (`src/testing/scripted.rs:47`): `event`
 - Phụ thuộc: `app`, `components`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
 - Được dùng bởi: (không module nào trong crate)

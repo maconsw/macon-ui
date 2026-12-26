@@ -1512,7 +1512,7 @@ mod tests {
     /// Hẹn thật thứ `n` của một `Scheduler` của engine (không dựng được `TimerId` từ số).
     fn timer(n: u64) -> TimerId {
         let mut s = crate::engine::scheduler::Scheduler::new();
-        let now = std::time::Instant::now();
+        let now = crate::engine::time::Instant::now();
         let mut id = s.after(now, Duration::from_millis(1)).expect("hẹn");
         for _ in 0..n {
             id = s.after(now, Duration::from_millis(1)).expect("hẹn");
