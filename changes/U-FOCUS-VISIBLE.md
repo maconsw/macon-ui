@@ -27,6 +27,9 @@ Hai dữ kiện ở `UiRuntime`: cách nhập gần nhất (con trỏ hay bàn p
   ô nào. Đây cũng là quy ước của `:focus-visible` trên web và của Windows.
 - **Rê trong menu dời mục hoạt động**: nếu chỉ tắt vòng thì Enter chọn một mục khác mục đang sáng. Chỉ tính khi con trỏ thật sự dời và không
   giữ nút, nên menu mở dưới con trỏ đứng yên không đổi gì. `ListView`, `VirtualList` không theo quy tắc này.
+- **Phím ↓ đầu tiên của menu mở bằng chuột tới mục đầu**: mục đó đã hoạt động mà chưa có dấu gì, nên phím chỉ làm vòng hiện ở nó. Không áp
+  dụng khi mục hoạt động có nền chọn (`Select` đã có giá trị), khi đã rê hay bấm phím dời mục, khi menu mở bằng phím, hay khi theme luôn vẽ
+  vòng. Dữ kiện ở `UiRuntime::row_untouched`. Các phím khác không đổi.
 - **Nhấn chuột ở chỗ trống cũng tắt vòng**: focus vẫn ở widget cũ. Bấm phím điều hướng thì vòng hiện lại ở đó.
 - **Đường lui**: `theme.controls.focus_ring_always = true` vẽ vòng cho mọi widget đang focus, như trước.
 - **`focus_ring_width = 0` tắt hẳn vòng**, cả ở ô nhập. Trước đây 0 thành 2 dp. Theme có sẵn đặt 2, nên theme không đặt trường này không
@@ -44,7 +47,8 @@ Vòng nằm ngoài widget 2 dp, nên widget sát mép vùng cuộn bị clip c�
 
 - Một cạnh lùi về mép clip khi vòng vượt mép mà cạnh của chính widget thì chưa. Các cạnh khác giữ nguyên.
 - Cạnh của widget đã cuộn khuất thì để hở, như trước. Widget khuất hẳn thì không có vòng (trước đây còn một vạch khi nó khuất vừa đúng mép).
-- Vòng dừng trước dải thanh cuộn của mọi tổ tiên có con trượt, và của chính widget khi cạnh đó phải lùi.
+- Vòng dừng trước dải thanh cuộn của mọi tổ tiên có con trượt, và của chính widget khi cạnh đó phải lùi. Cạnh đã cuộn khuất (vd. trong
+  `scroll_row` nằm trong `scroll_view`) vẫn để hở: khi đó vùng clip của vòng dừng ở dải thanh cuộn, vòng không khép lại trước nó.
 - Vòng đã lùi bo góc theo widget. Trên nút hay nền `Primary` (cùng màu với vòng) có thêm một vạch `on_primary` sát mép trong.
 - Áp dụng cho mọi nguồn clip: `scroll_view`, `scroll_row`, lồng nhau, phần tử trong ô của `split_pane` và `dock`. Vòng của danh sách vốn nằm trong
   hàng nên không đổi.
@@ -61,7 +65,7 @@ Mỗi tệp chỉ mất đúng dòng vẽ vòng (ở menu kèm dòng `clip` củ
 
 ## Giới hạn đã biết
 
-- Menu mở bằng chuột mà chưa rê: mục đầu đã là mục hoạt động nhưng không thấy, nên phím ↓ đầu tiên đi tới mục thứ hai.
+- Menu mở bằng chuột mà chưa rê: mục đầu đã là mục hoạt động nhưng không thấy, và Enter ngay lúc đó chọn nó.
 - Con trỏ rời menu sau khi rê: mục rê cuối cùng vẫn là mục hoạt động dù không còn sáng.
 - Widget sát mép **cửa sổ** (không có vùng clip nào) vẫn bị cửa sổ cắt vòng, như trước.
 - Phần tử vẽ nền gần màu `focus_ring` bằng cách riêng (canvas) thì vòng lùi vào có thể khó thấy: dùng `focus_ring(false)` và tự vẽ.
@@ -69,7 +73,7 @@ Mỗi tệp chỉ mất đúng dòng vẽ vòng (ở menu kèm dòng `clip` củ
 
 ## Kiểm
 
-- `tests/focus_visible.rs`: từng dòng của bảng trên, theme, `focus_ring(false)`.
+- `tests/focus_visible.rs`: từng dòng của bảng trên, theme, `focus_ring(false)`, phím ↓ đầu tiên của menu (`Select`: `tests/menu.rs`).
 - `tests/focus_ring_clip.rs`: mười loại widget ở bốn tỉ lệ, từng cạnh, lề nhỏ hơn độ dày vòng, thanh cuộn dọc và ngang, cuộn khuất một phần và
   khuất hẳn, nhóm chọn một, vùng cuộn lồng nhau, `split_pane`, nền `Primary`.
 - Mô hình ngẫu nhiên của `tests/list.rs` có thêm dữ kiện "vòng hiện hay không".
