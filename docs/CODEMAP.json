@@ -8619,7 +8619,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 841,
+          "line": 1012,
           "name": "audit_text_contrast",
           "path": "src/styles.rs",
           "vis": "pub"
@@ -8683,7 +8683,7 @@
           "declared": true,
           "doc": "Typed style API, design tokens (color, typography, spacing, radius).",
           "path": "src/styles.rs",
-          "tests": 65
+          "tests": 70
         }
       ],
       "methods": [
@@ -8810,7 +8810,7 @@
             "tests": 55
           }
         ],
-        "unit": 65
+        "unit": 70
       },
       "used_by": [
         "themes"
@@ -8822,7 +8822,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 217,
+          "line": 222,
           "name": "assert_golden",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8830,7 +8830,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 204,
+          "line": 209,
           "name": "dump_display_list",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -8977,7 +8977,7 @@
           "declared": true,
           "doc": "Test tools for the UI layer (experimental): dump a `DisplayList` to text for golden comparison, safe golden comparison, [`FakeHost`] as a fake environment for [`UiHost`](crate::app::UiHost), and [`Harness`], which runs a whole [`UiApp`](crate::app::UiApp) on `FakeHost` with virtual time (with ready-made input injectors: `click`, `press`, `type_text`...) and [`audit_targets`], which checks minimum hit areas.",
           "path": "src/testing/mod.rs",
-          "tests": 8
+          "tests": 9
         },
         {
           "class": "production",
@@ -9997,7 +9997,7 @@
             "tests": 2
           }
         ],
-        "unit": 12
+        "unit": 13
       },
       "used_by": [],
       "visibility": "pub"
@@ -13642,7 +13642,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 559,
+  "src_tests": 565,
   "unmatched_integration_tests": [],
   "widgets": [
     {
