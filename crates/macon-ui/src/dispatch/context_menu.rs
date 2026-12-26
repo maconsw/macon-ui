@@ -5,8 +5,10 @@
 //! |---|---|
 //! | nhấn nút phải, có phần tử nhận ([`pointer`]) | thông điệp ngay, `InputState::context_press` bật; app không thấy lần nhấn |
 //! | nhả nút phải khi `context_press` | nuốt, kể cả khi con trỏ đã đi nơi khác hay cửa sổ vừa mất focus |
-//! | nhấn nút phải khi đang có pointer capture, trên canvas có bộ nhận, hay không ai đăng ký | như trước (canvas hoặc app) |
-//! | phím ([`is_key`]) khi canvas có bộ nhận đang focus, hay không ai đăng ký | đi tiếp theo các bước của phím |
+//! | nhấn nút phải khi đang có pointer capture, trên canvas có bộ nhận mà chính nó không đăng ký, hay không ai đăng ký | tới canvas hoặc app |
+//! | phím ([`is_key`]) khi canvas có bộ nhận mà chính nó không đăng ký đang focus, hay không ai đăng ký | đi tiếp theo các bước của phím |
+//!
+//! Canvas có bộ nhận chỉ hỏi đăng ký của **chính nó**: đăng ký của tổ tiên không được lấy mất sự kiện mà bộ nhận đang chờ.
 
 use super::{
     Behavior, Env, InputIndex, InputNode, ListStep, Routed, canvas_of, hit_rect, listening_canvas,
@@ -27,16 +29,19 @@ pub(super) fn pointer<Msg: Clone>(
         return held.then(Routed::consumed);
     }
     let index = env.index;
-    if env.runtime.capture().owner().is_some()
-        || listening_canvas(index, env.runtime, position).is_some()
-    {
+    if env.runtime.capture().owner().is_some() {
         return None;
     }
-    let from = match scrollbar_at(index, position) {
-        Some(view) => index.position(&view.id),
-        None => index.top_at(position),
+    let message = match listening_canvas(index, env.runtime, position) {
+        Some(canvas) => own_message(index.node(&canvas)?, position),
+        None => {
+            let from = match scrollbar_at(index, position) {
+                Some(view) => index.position(&view.id),
+                None => index.top_at(position),
+            }?;
+            message(index, from, position)
+        }
     }?;
-    let message = message(index, from, position)?;
     env.input.context_press = true;
     Some(Routed::messages(vec![message]))
 }
@@ -55,7 +60,8 @@ pub(super) fn is_key(key: &Key, modifiers: Modifiers) -> bool {
 pub(super) fn key<Msg: Clone>(env: &mut Env<'_, Msg>, focused: &InputNode<Msg>) -> Option<Msg> {
     let index = env.index;
     if canvas_of(index, &focused.id).is_some_and(|(_, canvas)| canvas.listens()) {
-        return None;
+        let from = index.position(&focused.id)?;
+        return own_message(focused, corner(index, from)?);
     }
     let from = active_row(env, focused).or_else(|| index.position(&focused.id))?;
     message(index, from, corner(index, from)?)
@@ -86,7 +92,13 @@ fn climb<Msg>(
 fn message<Msg>(index: &InputIndex<Msg>, from: usize, at: Point) -> Option<Msg> {
     climb(index, from)
         .filter(|node| !node.disabled)
-        .find_map(|node| node.on_context_menu.as_ref())
+        .find_map(|node| own_message(node, at))
+}
+
+/// Thông điệp của đăng ký trên chính `node`, không hỏi tổ tiên.
+fn own_message<Msg>(node: &InputNode<Msg>, at: Point) -> Option<Msg> {
+    node.on_context_menu
+        .as_ref()
         .map(|callback| callback.call(at))
 }
 

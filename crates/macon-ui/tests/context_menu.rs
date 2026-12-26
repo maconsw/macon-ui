@@ -30,7 +30,9 @@ enum Msg {
     Menu(&'static str, Point),
     Press,
     Select(usize),
-    Canvas(PointerButton),
+    Canvas(PointerButton, ButtonState),
+    /// Phím mà bộ nhận của canvas thấy.
+    CanvasKey(ButtonState),
     Close,
 }
 
@@ -419,39 +421,113 @@ fn the_menu_key_opens_and_focus_returns_to_the_widget() {
 
 // ---- Canvas ----
 
-fn canvas(listens: bool) -> El {
-    let canvas = Canvas::new(|_| DisplayList::new());
-    let canvas = if listens {
-        canvas.on_event(|event| match event {
-            CanvasEvent::PointerButton { button, .. } => Some(Msg::Canvas(button)),
+/// Canvas dưới một nhãn (gốc của nó không phải gốc cửa sổ), trong panel có đăng ký.
+fn canvas(listens: bool, registered: bool) -> El {
+    let mut canvas = Canvas::new(|_| DisplayList::new());
+    if listens {
+        canvas = canvas.on_event(|event| match event {
+            CanvasEvent::PointerButton { button, state, .. } => Some(Msg::Canvas(button, state)),
+            CanvasEvent::Key { state, .. } => Some(Msg::CanvasKey(state)),
             _ => None,
-        })
-    } else {
-        canvas
-    };
-    let canvas = Element::canvas(canvas)
+        });
+    }
+    let mut canvas = Element::canvas(canvas)
         .width(Length::Fixed(100.0))
         .height(Length::Fixed(100.0))
-        .with_key("canvas")
-        .on_context_menu(tagged("canvas"));
-    Element::panel(vec![canvas])
+        .with_key("canvas");
+    if registered {
+        canvas = canvas.on_context_menu(tagged("canvas"));
+    }
+    Element::panel(vec![Element::label("trên"), canvas])
         .fill()
         .with_key("panel")
         .on_context_menu(tagged("panel"))
 }
 
+/// Hai nửa của một cú nhấp `button` mà bộ nhận của canvas thấy.
+fn canvas_click(button: PointerButton) -> [Msg; 2] {
+    [ButtonState::Pressed, ButtonState::Released].map(|state| Msg::Canvas(button, state))
+}
+
 #[test]
-fn a_listening_canvas_keeps_the_secondary_button_and_its_keys() {
-    let mut h = start(|| canvas(true));
+fn a_listening_canvas_without_its_own_menu_keeps_the_secondary_button_and_its_keys() {
+    let mut h = start(|| canvas(true, false));
     let at = inside(&h, &id(["panel", "canvas"]));
-    let button = Msg::Canvas(PointerButton::Secondary);
-    assert_eq!(right_click(&mut h, at), [button.clone(), button]);
+    assert_eq!(
+        right_click(&mut h, at),
+        canvas_click(PointerButton::Secondary)
+    );
     h.press("Tab");
     h.app_mut().msgs.clear();
     h.key(NamedKey::ContextMenu);
-    assert!(h.app().msgs.is_empty());
+    assert_eq!(
+        h.app().msgs,
+        [ButtonState::Pressed, ButtonState::Released].map(Msg::CanvasKey)
+    );
+}
 
-    let mut h = start(|| canvas(false));
+#[test]
+fn a_canvas_with_its_own_menu_reports_the_window_position_with_or_without_a_handler() {
+    for listens in [false, true] {
+        let mut h = start(if listens {
+            || canvas(true, true)
+        } else {
+            || canvas(false, true)
+        });
+        let canvas = id(["panel", "canvas"]);
+        assert!(rect(&h, &canvas).origin.y > 0.0);
+        let at = inside(&h, &canvas);
+        assert_eq!(
+            right_click(&mut h, at),
+            [Msg::Menu("canvas", at)],
+            "bộ nhận: {listens}"
+        );
+        assert!(h.app().seen.is_empty(), "{:?}", h.app().seen);
+    }
+}
+
+#[test]
+fn a_listening_canvas_with_its_own_menu_opens_it_with_the_keys() {
+    let mut h = start(|| canvas(true, true));
+    let canvas = id(["panel", "canvas"]);
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(canvas.clone()));
+    let at = bottom_left(rect(&h, &canvas));
+    h.app_mut().msgs.clear();
+    h.key(NamedKey::ContextMenu);
+    assert_eq!(h.app().msgs, [Msg::Menu("canvas", at)]);
+    h.app_mut().msgs.clear();
+    h.press("F10");
+    assert_eq!(
+        h.app().msgs,
+        [ButtonState::Pressed, ButtonState::Released].map(Msg::CanvasKey),
+        "phím khác vẫn tới bộ nhận"
+    );
+}
+
+#[test]
+fn a_canvas_with_its_own_menu_still_gets_the_other_buttons_and_a_secondary_press_while_dragging() {
+    let mut h = start(|| canvas(true, true));
     let at = inside(&h, &id(["panel", "canvas"]));
-    assert_eq!(right_click(&mut h, at), [Msg::Menu("canvas", at)]);
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        at,
+    ));
+    assert_eq!(
+        right_click(&mut h, at),
+        canvas_click(PointerButton::Secondary)
+    );
+    h.app_mut().msgs.clear();
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Released,
+        at,
+    ));
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        h.send(button_event(PointerButton::Middle, state, at));
+    }
+    let [press, release] = canvas_click(PointerButton::Middle);
+    let primary = Msg::Canvas(PointerButton::Primary, ButtonState::Released);
+    assert_eq!(h.app().msgs, [primary, press, release]);
 }

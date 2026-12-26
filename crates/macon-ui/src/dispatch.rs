@@ -175,7 +175,8 @@
 //! - `PointerMoved` tới chủ capture nếu nó là canvas (kéo ra ngoài vẫn nhận), không thì tới canvas đang hover;
 //!   nút chính tới canvas giữ capture (nhấn: sau khi focus và capture đã đặt; nhả: kể cả ngoài canvas). Nút phụ
 //!   tới canvas có bộ nhận đang giữ capture hoặc là đích `pointer_target` (không thì chuyển tiếp cho app như
-//!   trước); `Scroll` theo đường leo của mục "Cuộn": canvas có bộ nhận gặp trên đường leo, hoặc (không widget nào nhận)
+//!   trước; nút phải trên canvas có `on_context_menu` riêng thì mở menu, mục "Menu ngữ cảnh"); `Scroll` theo
+//!   đường leo của mục "Cuộn": canvas có bộ nhận gặp trên đường leo, hoặc (không widget nào nhận)
 //!   canvas có bộ nhận đang giữ capture; lúc giao, chủ capture là canvas có bộ nhận thì nó thắng. Canvas có bộ nhận là
 //!   widget tương tác (kể cả `focusable(false)`): đếm nhấp (`click_count` của
 //!   `CanvasEvent::PointerButton`; nút phụ luôn là 1) và có trong `interactive_ids`; canvas chỉ có hình con trỏ thì
@@ -328,7 +329,8 @@
 //! Nút phải và phím ContextMenu, Shift+F10 đi qua [`context_menu`]: leo từ nút trên cùng tại con trỏ (trên dải thanh cuộn: từ
 //! `ScrollView` của nó) hay từ widget đang focus (danh sách: từ hàng hoạt động) lên các tổ tiên trong phạm vi modal; nút **trong
 //! cùng** có đăng ký và không vô hiệu phát thông điệp. Đăng ký không làm nút thành đích con trỏ hay focus được. Canvas có bộ
-//! nhận được xét trước, theo mục "Canvas", nên hành vi của nó không đổi.
+//! nhận chỉ hỏi đăng ký của chính nó: có thì menu nhận nút phải và phím thay bộ nhận, không thì chúng tới bộ nhận theo mục
+//! "Canvas" và đăng ký của tổ tiên không được gọi.
 //!
 //! # Chú thích (`Element::tooltip`)
 //!
@@ -1981,8 +1983,8 @@ pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 }
 
 /// `PointerButton` (`event`): nút chính được xử lý ở đây, nút giữa trên thanh tab ở [`middle_button`]; nút phụ mà
-/// thanh tab không nhận tới canvas có bộ nhận (chủ capture hoặc dưới con trỏ), rồi (nút phải) tới menu ngữ cảnh
-/// ([`context_menu::pointer`]), không có thì chuyển tiếp cho app. Lần
+/// thanh tab không nhận được đưa (nút phải) qua menu ngữ cảnh ([`context_menu::pointer`]), rồi tới canvas có bộ nhận (chủ
+/// capture hoặc dưới con trỏ), không có thì chuyển tiếp cho app. Lần
 /// nhấn nút phụ không phải nút giữa là "nhấn nút khác": huỷ lần nhấn đang giữ trên thanh tab.
 pub(crate) fn pointer_button<Msg: Clone>(
     env: &mut Env<'_, Msg>,
