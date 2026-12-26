@@ -57,7 +57,8 @@ use crate::layouts::{
 };
 use crate::paint::{PaintError, PaintInput, paint_measured};
 use crate::runtime::{
-    EventFlow, KeyPress, ReconcileError, ReconcileReport, ResolvedTree, Ui, UiRuntime,
+    EventFlow, KeyPress, OldRows, OldTree, ReconcileError, ReconcileReport, ResolvedIds,
+    ResolvedTree, Ui, UiRuntime,
 };
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
@@ -746,8 +747,8 @@ impl Lives {
 struct Built<Msg> {
     layout: LayoutTree,
     index: InputIndex<Msg>,
-    /// Cây của lần áp thứ hai (danh sách ảo phải dựng thêm hàng); `None`: cây đã đưa vào là cây cuối.
-    tree: Option<Element<Msg>>,
+    /// Danh sách ảo phải dựng thêm hàng: cây đã đưa vào có hàng mới, và đã được áp thêm.
+    grown: bool,
     /// Widget bị gỡ hoặc reset trong khung.
     gone: Vec<WidgetId>,
     /// Lỗi không huỷ khung: của lần áp thứ hai, khung chốt trên lần áp đầu (hợp đồng E3); hoặc có danh sách ảo lồng.
@@ -758,7 +759,7 @@ struct Built<Msg> {
 fn apply_tree<Msg>(
     runtime: &mut UiRuntime,
     tree: &ResolvedTree<'_, Msg>,
-    old: Option<&Element<Msg>>,
+    old: Option<OldTree<'_, Msg>>,
     windows: &[Window],
     stats: &mut UiFrameStats,
 ) -> Lives {
@@ -786,21 +787,29 @@ fn apply_tree<Msg>(
     Lives::of(&report)
 }
 
-/// Dựng hàng của `windows` vào `tree` rồi phân giải nó; không đổi gì khác ngoài bộ đếm lời gọi closure.
-fn fill_rows<'t, Msg>(
-    tree: &'t mut Element<Msg>,
+/// Dựng hàng của `windows` ngay trên `tree` rồi phân giải nó; trả id của cây mới và các hàng cũ. Không chép phần còn lại của cây. Lỗi
+/// thì `tree` như cũ; không đổi gì khác ngoài bộ đếm lời gọi closure.
+fn fill_rows<Msg>(
+    tree: &mut Element<Msg>,
     windows: &[Window],
     runtime: &mut UiRuntime,
-) -> Result<ResolvedTree<'t, Msg>, UiError> {
+) -> Result<(ResolvedIds, OldRows<Msg>), UiError> {
     let mut calls = VirtualCalls::default();
     let filled = virtual_list::fill(tree, windows, &mut calls);
     runtime.count_virtual_calls(calls);
-    filled?;
-    Ok(ResolvedTree::resolve(tree)?)
+    let old = filled?;
+    match ResolvedTree::resolve(tree).map(ResolvedTree::into_ids) {
+        Ok(ids) => Ok((ids, old)),
+        Err(e) => {
+            old.restore(tree);
+            Err(e.into())
+        }
+    }
 }
 
+/// `tree` (với id `ids`) đã được áp; khi trả về nó là cây của lần áp cuối, có thể thêm hàng (`Built::grown`).
 fn build_frame<Msg: Clone>(
-    resolved: &ResolvedTree<'_, Msg>,
+    (tree, ids): (&mut Element<Msg>, ResolvedIds),
     checked: &CheckedLayoutInput<'_>,
     runtime: &mut UiRuntime,
     input: &mut InputState,
@@ -808,12 +817,12 @@ fn build_frame<Msg: Clone>(
     stats: &mut UiFrameStats,
     host: &mut dyn UiHost,
 ) -> Built<Msg> {
-    let tree = resolved.root();
+    let mut resolved = ids.of(tree);
     let theme = checked.get().theme;
     let scale = checked.get().scale_factor;
     let Lives { mut gone, fresh } = delta.lives;
     let (mut texts, previous) = (delta.texts, delta.previous);
-    let mut tree_layout = layout_pass(resolved, checked, runtime, &mut texts, previous, host);
+    let mut tree_layout = layout_pass(&resolved, checked, runtime, &mut texts, previous, host);
     stats.layout_passes += 1;
     // Danh sách ảo đo chiều cao hàng: mỗi lượt layout có thể cho số đo mới, nên khung có thể cần thêm vài lượt.
     let measures = !tree_layout.row_grids().is_empty();
@@ -822,7 +831,7 @@ fn build_frame<Msg: Clone>(
         scroll::settle_ends(runtime, &tree_layout);
     }
     // Chỉ mục input, focus đang chờ và hover được chốt cùng khung.
-    let mut index = InputIndex::build(tree, &tree_layout, runtime);
+    let mut index = InputIndex::build(resolved.root(), &tree_layout, runtime);
     // Hàng hoạt động của mọi danh sách trỏ vào một hàng đang có (mục bị xoá, nhóm thu...) trước khi focus, cuộn và vẽ đọc nó.
     dispatch::settle_active(&index, runtime);
     // Tab chọn nằm trong dải đã vẽ (reset, chèn tab, tab chọn đổi...), trừ độ lệch người dùng đã chọn. Cuộn của
@@ -849,17 +858,12 @@ fn build_frame<Msg: Clone>(
     };
     let mut moved = reveal(runtime, &tree_layout);
     // Danh sách ảo: độ lệch cuộn của khung nay đã cố định, nên dải hàng thấy được tính từ layout đầu là dải của layout cuối
-    // (`virtual_list::visible`). Còn thiếu hàng thì dựng trên bản sao của cây và áp lần hai; không có lần thứ ba, trừ khi có danh
+    // (`virtual_list::visible`). Còn thiếu hàng thì dựng ngay trên cây và áp lần hai; không có lần thứ ba, trừ khi có danh
     // sách đo chiều cao hàng: hàng vừa đo thấp hơn ước lượng thì vùng nhìn còn hở, và đích cuộn tới có thể đã dời.
-    let mut second: Option<Element<Msg>> = None;
+    let mut grown = false;
     let mut error = None;
     for round in 0..MAX_MEASURE_ROUNDS {
-        let again = second.as_ref().map(ResolvedTree::resolve);
-        let current = match &again {
-            Some(Ok(again)) => again,
-            _ => resolved,
-        };
-        let windows = virtual_list::missing(current, &tree_layout, runtime, checked.get(), round);
+        let windows = virtual_list::missing(&resolved, &tree_layout, runtime, checked.get(), round);
         if windows.is_empty() && !moved {
             break;
         }
@@ -869,11 +873,10 @@ fn build_frame<Msg: Clone>(
             let holds = virtual_list::holds(&tree_layout, runtime, checked.get(), target);
             runtime.set_holds(holds);
         }
-        let mut next = None;
         if windows.is_empty() {
             // Cùng cây và cùng đầu vào đã kiểm với lần layout đầu: layout lại với độ lệch mới.
             (tree_layout, index) = layout_again(
-                current,
+                &resolved,
                 checked,
                 runtime,
                 (&mut texts, &tree_layout),
@@ -881,33 +884,33 @@ fn build_frame<Msg: Clone>(
                 host,
             );
         } else {
-            let mut wider = current.root().clone();
-            match fill_rows(&mut wider, &windows, runtime) {
-                Ok(filled) => {
-                    let old = Some(current.root());
-                    let lives = apply_tree(runtime, &filled, old, &windows, stats);
+            let ids = resolved.into_ids();
+            match fill_rows(tree, &windows, runtime) {
+                Ok((wider, rows)) => {
+                    resolved = wider.of(tree);
+                    let old = Some(OldTree::before(resolved.root(), &rows));
+                    let lives = apply_tree(runtime, &resolved, old, &windows, stats);
                     gone.extend(lives.gone);
                     (tree_layout, index) = layout_again(
-                        &filled,
+                        &resolved,
                         checked,
                         runtime,
                         (&mut texts, &tree_layout),
                         stats,
                         host,
                     );
-                    next = Some(wider);
+                    grown = true;
                 }
                 // E3: chốt khung trên lần áp trước đó. Độ lệch mà `scroll::reveal` vừa ghi được trả về đúng độ lệch của layout
                 // đó, và yêu cầu cuộn (đã lấy ra) bị bỏ.
                 Err(e) => {
+                    resolved = ids.of(tree);
                     scroll::restore_offsets(runtime, &tree_layout, scale);
                     error = Some(e);
                     break;
                 }
             }
         }
-        drop(again);
-        second = next.or(second);
         if !measures {
             break;
         }
@@ -926,16 +929,12 @@ fn build_frame<Msg: Clone>(
     dispatch::rich_text::sync(&index, runtime);
     dispatch::sync_pointer(&index, runtime, input, host, delta.painted, false);
     // Danh sách lồng không có hàng: khung vẫn dùng được nên không từ chối, chỉ báo.
-    let error = error.or_else(|| {
-        let last = second.as_ref().map(ResolvedTree::resolve);
-        let last = last.as_ref().and_then(|last| last.as_ref().ok());
-        virtual_list::nested(last.unwrap_or(resolved)).map(UiError::from)
-    });
+    let error = error.or_else(|| virtual_list::nested(&resolved).map(UiError::from));
     runtime.clear_relayout();
     Built {
         layout: tree_layout,
         index,
-        tree: second,
+        grown,
         gone,
         error,
     }
@@ -2670,12 +2669,11 @@ where
         );
         self.runtime.count_virtual_calls(plan.calls);
         let (windows, mut holds) = (plan.windows, plan.holds);
-        let resolved = if windows.is_empty() {
-            resolved
-        } else {
-            drop(resolved);
-            fill_rows(&mut tree, &windows, &mut self.runtime)?
-        };
+        let mut ids = resolved.into_ids();
+        if !windows.is_empty() {
+            (ids, _) = fill_rows(&mut tree, &windows, &mut self.runtime)?;
+        }
+        let resolved = ids.of(&tree);
         scroll::hold_content(
             &resolved,
             &areas,
@@ -2689,15 +2687,16 @@ where
         let lives = apply_tree(
             &mut self.runtime,
             &resolved,
-            self.tree.as_ref(),
+            self.tree.as_ref().map(OldTree::whole),
             &windows,
             &mut self.stats,
         );
         self.runtime.set_holds(holds);
         dispatch::split::settle(&resolved, &lives.gone, &mut self.runtime, &mut self.input);
         self.input.view_applied();
+        let ids = resolved.into_ids();
         let built = build_frame(
-            &resolved,
+            (&mut tree, ids),
             &checked,
             &mut self.runtime,
             &mut self.input,
@@ -2726,7 +2725,7 @@ where
         self.layout_stale = false;
         self.theme = theme;
         self.layout = built.layout;
-        self.tree = Some(built.tree.unwrap_or(tree));
+        self.tree = Some(tree);
         self.stats.rebuilds += 1;
         Ok(Committed {
             gone: built.gone,
@@ -2802,8 +2801,9 @@ where
         let lives = Lives::of(&report);
         dispatch::split::settle(&resolved, &lives.gone, &mut runtime, &mut self.input);
         self.input.view_applied();
+        let ids = resolved.into_ids();
         let built = build_frame(
-            &resolved,
+            (&mut tree, ids),
             &checked,
             &mut runtime,
             &mut self.input,
@@ -2829,7 +2829,7 @@ where
         self.layout_stale = false;
         self.theme = theme;
         self.layout = built.layout;
-        self.tree = Some(built.tree.unwrap_or(tree));
+        self.tree = Some(tree);
         self.stats.rebuilds += 1;
         Ok(Committed {
             gone: built.gone,
@@ -2839,8 +2839,8 @@ where
 
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn hay cỡ tạm của `split_pane` đổi
     /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
-    /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì cây được sao chép, thay hàng và
-    /// `apply` lại (vẫn không `view`).
+    /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì hàng được thay ngay trên cây và
+    /// cây được `apply` lại (vẫn không `view`); phần còn lại của cây không bị chép.
     ///
     /// Đầu vào là viewport, tỉ lệ và bản đo **hiện tại**, không phải của layout đang giữ: sau một lần dựng bị từ chối
     /// (`Resized` hỏng, hay `view` hỏng sau một `Resized` hoặc đổi font) chúng có thể chưa từng được áp. Viewport hay tỉ lệ
@@ -2848,10 +2848,21 @@ where
     /// cây đã dựng. Cây không đổi thì không trùng khoá: nó đã qua kiểm khi dựng. Từ U-VIRTUAL-LIST: hàng vừa vật chất hoá
     /// thì có thể trùng khoá, và lỗi đó giữ nguyên khung trước như lỗi viewport.
     fn relayout(&mut self, host: &mut dyn UiHost) -> Result<Committed, UiError> {
-        let Some(tree) = &self.tree else {
+        let Some(mut tree) = self.tree.take() else {
             self.runtime.clear_relayout();
             return Ok(Committed::default());
         };
+        let committed = self.relayout_tree(&mut tree, host);
+        self.tree = Some(tree);
+        committed
+    }
+
+    /// Thân của [`relayout`](Self::relayout) trên `tree`, cây của khung đã dựng; lỗi thì `tree` như cũ.
+    fn relayout_tree(
+        &mut self,
+        tree: &mut Element<A::Msg>,
+        host: &mut dyn UiHost,
+    ) -> Result<Committed, UiError> {
         // Kiểm trước (cùng thứ tự lỗi với `layout`: viewport rồi trùng khoá), rồi áp.
         let checked = check_layout_input(LayoutInput::new(
             self.layout_viewport(),
@@ -2863,24 +2874,23 @@ where
         let windows =
             virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get(), 0);
         let holds = virtual_list::holds(&self.layout, &self.runtime, checked.get(), None);
-        let mut scrolled = None;
-        let (resolved, lives) = if windows.is_empty() {
-            (resolved, Lives::default())
-        } else {
-            let next = scrolled.insert(tree.clone());
-            let filled = fill_rows(next, &windows, &mut self.runtime)?;
-            let lives = apply_tree(
+        let mut ids = resolved.into_ids();
+        let mut lives = Lives::default();
+        if !windows.is_empty() {
+            let (filled, rows) = fill_rows(tree, &windows, &mut self.runtime)?;
+            let filled = filled.of(tree);
+            lives = apply_tree(
                 &mut self.runtime,
                 &filled,
-                Some(tree),
+                Some(OldTree::before(filled.root(), &rows)),
                 &windows,
                 &mut self.stats,
             );
-            (filled, lives)
-        };
+            ids = filled.into_ids();
+        }
         self.runtime.set_holds(holds);
         let built = build_frame(
-            &resolved,
+            (tree, ids),
             &checked,
             &mut self.runtime,
             &mut self.input,
@@ -2899,7 +2909,7 @@ where
             host,
         );
         self.cancel_retired_timers(host);
-        if scrolled.is_some() || built.tree.is_some() {
+        if !windows.is_empty() || built.grown {
             // Hàng vừa dựng (ở đây hay trong `build_frame`) có thể chứa ô nhập mới: ô nhận `value` ngay ở khung này, không đợi
             // lần `view` kế tiếp, nếu không nó trống và bỏ phím đầu.
             dispatch::init_text_values(&built.index, &mut self.runtime);
@@ -2914,9 +2924,6 @@ where
         self.laid_out = Some(laid_out);
         self.layout_stale = false;
         self.layout = built.layout;
-        if let Some(tree) = built.tree.or(scrolled) {
-            self.tree = Some(tree);
-        }
         Ok(Committed {
             gone: built.gone,
             error: built.error,

@@ -3,6 +3,7 @@
 //! Thuần CPU: `FakeHost`, bản đo cố định, sự kiện giả.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use macon_ui::app::UiError;
 use macon_ui::components::Element;
@@ -352,4 +353,77 @@ fn a_list_nested_in_a_row_is_reported_and_the_frame_is_still_shown() {
     assert!(is_nested(&h));
     wheel(&mut h, -28.0 * ROW);
     assert_eq!(h.ui_app().last_error(), None, "hàng 30 đã bị bỏ");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chi phí của khung cuộn ngoài danh sách
+// ---------------------------------------------------------------------------------------------
+
+/// Thông điệp đếm số lần nó bị chép.
+#[derive(Debug)]
+struct Counted(Arc<AtomicUsize>);
+
+impl Clone for Counted {
+    fn clone(&self) -> Self {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::clone(&self.0))
+    }
+}
+
+/// Một danh sách cạnh `BUTTONS` nút không liên quan.
+struct Beside {
+    height: RowHeight,
+    copies: Arc<AtomicUsize>,
+}
+
+const BUTTONS: usize = 50;
+
+impl Ui for Beside {
+    type Msg = Counted;
+
+    fn update(&mut self, _: Counted) {}
+
+    fn view(&self) -> Element<Counted> {
+        let buttons = (0..BUTTONS)
+            .map(|i| Element::button(format!("{i}"), Counted(Arc::clone(&self.copies))))
+            .collect();
+        let list = scrolled(500, self.height, |i| Element::label(format!("row {i}")));
+        Element::column(vec![
+            list.height(Length::Fill(1.0)),
+            Element::scroll_view(buttons).height(Length::Fixed(40.0)),
+        ])
+        .fill()
+    }
+}
+
+/// Khung cuộn dựng hàng mới không chép phần cây ngoài danh sách. Mỗi lần layout dựng một chỉ mục input, và chỉ mục giữ một bản
+/// của thông điệp mỗi nút: đó là mọi lần chép được phép.
+#[test]
+fn building_rows_by_scrolling_does_not_copy_the_rest_of_the_tree() {
+    // Ước lượng cao hơn hàng thật nhiều lần: khung phải dựng thêm hàng sau khi đo.
+    for height in [RowHeight::Fixed(ROW), RowHeight::Estimated(400.0)] {
+        let copies = Arc::new(AtomicUsize::new(0));
+        let app = Beside {
+            height,
+            copies: Arc::clone(&copies),
+        };
+        let mut h = Harness::new(app, VIEWPORT);
+        let mut applies = 0;
+        for step in 0..5 {
+            copies.store(0, Ordering::Relaxed);
+            wheel(&mut h, 1_000.0);
+            let stats = h.ui_app().frame_stats();
+            assert_eq!(h.ui_app().last_error(), None);
+            assert_eq!(stats.view_calls, 0, "{height:?}, bước {step}: chỉ cuộn");
+            assert!(stats.applies > 0, "{height:?}, bước {step}: phải dựng hàng");
+            applies = applies.max(stats.applies);
+            assert_eq!(
+                copies.load(Ordering::Relaxed),
+                BUTTONS * stats.layout_passes as usize,
+                "{height:?}, bước {step}: {stats:?}"
+            );
+        }
+        let measured = matches!(height, RowHeight::Estimated(_));
+        assert_eq!(applies > 1, measured, "{height:?}: nhánh dựng thêm hàng");
+    }
 }

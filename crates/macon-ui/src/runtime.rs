@@ -24,13 +24,15 @@
 //! owner requires that the "skip `draw` if the `DisplayList` equals the previous frame" optimization NOT yet be applied
 //! in Beta.
 
-use crate::components::Element;
 use crate::components::kinds::split::SPLITTER_TAG;
 use crate::components::kinds::virtual_list::RowGrid;
+use crate::components::{Element, ElementKind};
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
-use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, classify_state};
+use crate::invalidation::{
+    FRESH, Invalidation, InvalidationCounts, classify, classify_state, same_child_keys,
+};
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
@@ -192,6 +194,109 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
     pub(crate) fn widgets(&self) -> &[ResolvedWidget] {
         &self.widgets
     }
+
+    /// Trả cây lại cho nơi gọi, giữ id đã gán.
+    pub(crate) fn into_ids(self) -> ResolvedIds {
+        ResolvedIds {
+            widgets: self.widgets,
+            parents: self.parents,
+        }
+    }
+}
+
+/// Id đã gán của một cây ([`ResolvedTree`]) mà không giữ cây, để cây được đổi tại chỗ (`virtual_list::fill`) giữa hai lần dùng.
+#[derive(Debug)]
+pub(crate) struct ResolvedIds {
+    widgets: Vec<ResolvedWidget>,
+    parents: Vec<Option<usize>>,
+}
+
+impl ResolvedIds {
+    /// Ghép lại với `root`: phải là chính cây đã phân giải ra các id này, chưa đổi (hoặc đã hoàn tác mọi thay đổi).
+    pub(crate) fn of<Msg>(self, root: &Element<Msg>) -> ResolvedTree<'_, Msg> {
+        debug_assert_eq!(
+            elements(root).count(),
+            self.widgets.len(),
+            "id của cây khác"
+        );
+        ResolvedTree {
+            root,
+            widgets: self.widgets,
+            parents: self.parents,
+        }
+    }
+}
+
+/// Con cũ của các danh sách ảo vừa được thay hàng **ngay trên cây** (`virtual_list::fill`): để so với hàng mới lúc áp
+/// ([`OldTree`]), hay để hoàn tác khi hàng mới bị từ chối. Danh sách được nhận ra bằng địa chỉ của phần tử, đúng chừng nào cây chưa bị
+/// đổi hay chuyển chỗ; địa chỉ chỉ dùng để so.
+#[derive(Debug)]
+pub(crate) struct OldRows<Msg>(Vec<(*const Element<Msg>, Vec<Element<Msg>>)>);
+
+impl<Msg> OldRows<Msg> {
+    pub(crate) fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Thay con của `list` bằng `rows` và nhớ con cũ.
+    pub(crate) fn replace(&mut self, list: &mut Element<Msg>, rows: Vec<Element<Msg>>) {
+        let old = std::mem::replace(list.children_mut(), rows);
+        self.0.push((std::ptr::from_ref(list), old));
+    }
+
+    /// Đưa mọi danh sách của `tree` về con cũ.
+    pub(crate) fn restore(mut self, tree: &mut Element<Msg>) {
+        let mut stack = vec![tree];
+        while let Some(element) = stack.pop() {
+            if self.0.is_empty() {
+                break;
+            }
+            let here = std::ptr::from_ref(&*element);
+            match self.0.iter().position(|(list, _)| *list == here) {
+                Some(at) => *element.children_mut() = self.0.swap_remove(at).1,
+                None => stack.extend(element.children_mut()),
+            }
+        }
+        debug_assert!(self.0.is_empty(), "danh sách không còn trong cây");
+    }
+
+    /// Con cũ của `element` nếu nó vừa được thay con.
+    fn replaced(&self, element: &Element<Msg>) -> Option<&[Element<Msg>]> {
+        if !matches!(element.kind(), ElementKind::VirtualList(_)) {
+            return None;
+        }
+        let old = self.0.iter().find(|(list, _)| std::ptr::eq(*list, element));
+        old.map(|(_, rows)| rows.as_slice())
+    }
+}
+
+/// Cây của lần áp trước, cho [`UiRuntime::apply`].
+#[derive(Debug)]
+pub(crate) struct OldTree<'e, Msg> {
+    root: &'e Element<Msg>,
+    rows: Option<&'e OldRows<Msg>>,
+}
+
+impl<'e, Msg> OldTree<'e, Msg> {
+    /// Một cây riêng, còn nguyên.
+    pub(crate) fn whole(root: &'e Element<Msg>) -> Self {
+        Self { root, rows: None }
+    }
+
+    /// Chính cây đang áp, trước khi các hàng `rows` của nó bị thay.
+    pub(crate) fn before(root: &'e Element<Msg>, rows: &'e OldRows<Msg>) -> Self {
+        Self {
+            root,
+            rows: Some(rows),
+        }
+    }
+
+    fn preorder(&self) -> Preorder<'e, Msg> {
+        Preorder {
+            stack: vec![self.root],
+            rows: self.rows,
+        }
+    }
 }
 
 /// Các phần tử của cây theo thứ tự duyệt trước, từng phần tử một, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi
@@ -201,11 +306,16 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
 /// Cấp phát: chỉ ngăn xếp duyệt (`vec![root]`, lớn lên tới số phần tử chờ thăm lớn nhất); không thu danh sách.
 struct Preorder<'e, Msg> {
     stack: Vec<&'e Element<Msg>>,
+    /// Duyệt cây như trước khi các hàng này bị thay ([`OldTree`]).
+    rows: Option<&'e OldRows<Msg>>,
 }
 
 impl<'e, Msg> Preorder<'e, Msg> {
     fn new(root: &'e Element<Msg>) -> Self {
-        Self { stack: vec![root] }
+        Self {
+            stack: vec![root],
+            rows: None,
+        }
     }
 }
 
@@ -214,7 +324,11 @@ impl<'e, Msg> Iterator for Preorder<'e, Msg> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let element = self.stack.pop()?;
-        self.stack.extend(element.children().iter().rev());
+        let children = match self.rows {
+            Some(rows) => rows.replaced(element).unwrap_or(element.children()),
+            None => element.children(),
+        };
+        self.stack.extend(children.iter().rev());
         Some(element)
     }
 }
@@ -226,7 +340,7 @@ impl<'e, Msg> Iterator for Preorder<'e, Msg> {
 /// (nút dời chỗ: chèn, xoá hay đổi thứ tự phía trước nó) thì thu cả cây cũ một lần (`Indexed`) và tra theo chỉ số từ đó.
 enum OldElements<'e, Msg> {
     Walk {
-        root: &'e Element<Msg>,
+        tree: OldTree<'e, Msg>,
         rest: Preorder<'e, Msg>,
         /// Phần tử cũ ở vị trí hiện tại; `None` khi cây cũ đã hết.
         here: Option<&'e Element<Msg>>,
@@ -237,10 +351,10 @@ enum OldElements<'e, Msg> {
 }
 
 impl<'e, Msg> OldElements<'e, Msg> {
-    fn new(root: &'e Element<Msg>) -> Self {
+    fn new(tree: OldTree<'e, Msg>) -> Self {
         Self::Walk {
-            root,
-            rest: Preorder::new(root),
+            rest: tree.preorder(),
+            tree,
             here: None,
             seen: 0,
         }
@@ -261,9 +375,9 @@ impl<'e, Msg> OldElements<'e, Msg> {
     fn at(&mut self, pos: usize, i: usize, capacity: usize) -> Option<&'e Element<Msg>> {
         match self {
             Self::Walk { here, .. } if pos == i => *here,
-            Self::Walk { root, .. } => {
+            Self::Walk { tree, .. } => {
                 let mut all = Vec::with_capacity(capacity);
-                all.extend(Preorder::new(*root));
+                all.extend(tree.preorder());
                 let found = all.get(pos).copied();
                 *self = Self::Indexed(all);
                 found
@@ -584,7 +698,7 @@ impl UiRuntime {
         old: Option<&Element<Msg>>,
     ) -> Result<ReconcileReport, ReconcileError> {
         let resolved = ResolvedTree::resolve(root)?;
-        Ok(self.apply(&resolved, old))
+        Ok(self.apply(&resolved, old.map(OldTree::whole)))
     }
 
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
@@ -606,7 +720,7 @@ impl UiRuntime {
     pub(crate) fn apply<Msg>(
         &mut self,
         tree: &ResolvedTree<'_, Msg>,
-        old: Option<&Element<Msg>>,
+        old: Option<OldTree<'_, Msg>>,
     ) -> ReconcileReport {
         let mut report = ReconcileReport::default();
         let widgets = tree.widgets();
@@ -616,8 +730,9 @@ impl UiRuntime {
         // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so
         // (`reconcile` công khai không có). Đường layout lại do cuộn không đi qua `apply`, trừ (từ U-VIRTUAL-LIST) khung
         // cuộn phải vật chất hoá hàng mới của danh sách ảo: khung đó `apply` với cây đã áp lần trước làm cây cũ.
+        let mut after = old.is_some().then(|| Preorder::new(tree.root()));
+        let replaced = old.as_ref().and_then(|old| old.rows);
         let mut before = old.map(OldElements::new);
-        let mut after = old.map(|_| Preorder::new(tree.root()));
         self.classified = 0;
         self.epoch += 1;
         let epoch = self.epoch;
@@ -665,7 +780,13 @@ impl UiRuntime {
                     let bits = match pair {
                         Some((old, new)) => {
                             self.classified += 1;
-                            let bits = classify(old, new);
+                            let mut bits = classify(old, new);
+                            // Danh sách vừa được thay hàng tại chỗ: `old` chính là `new`, nên con cũ phải lấy từ `replaced`.
+                            if let Some(rows) = replaced.and_then(|rows| rows.replaced(old))
+                                && !same_child_keys(rows, new.children())
+                            {
+                                bits |= Invalidation::STRUCTURE;
+                            }
                             // Lượt sửa khi cây cũ khác số nút (sau vòng lặp) dựa vào điều này.
                             debug_assert!(FRESH.contains(bits), "classify ngoài FRESH: {bits:?}");
                             bits

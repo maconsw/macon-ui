@@ -31,3 +31,22 @@ nguyên.
   đang chạy được, và chỉ sập khi cuộn tới đúng hàng đó.
 
 Chưa làm: cho phép lồng.
+
+## 4. Cuộn sang hàng mới chép cả cây (ui#169)
+
+`relayout` và vòng dựng thêm hàng của `build_frame` chép toàn bộ cây phần tử của app (mọi chuỗi, mọi thông điệp) chỉ để thay con của
+danh sách; danh sách đo chiều cao có thể chép nhiều lần trong một khung.
+
+Nay `virtual_list::fill` thay hàng ngay trên cây đang giữ và trả các hàng cũ (`runtime::OldRows`):
+
+- **Áp**: `UiRuntime::apply` so cây mới với cây cũ. Cây cũ nay là chính cây đang áp với các hàng cũ thế vào (`OldTree::before`), nên
+  không cần bản sao. Phần ngoài danh sách được so với chính nó, như trước (hai bản giống nhau).
+  Riêng dãy khoá con của danh sách được so với hàng cũ, để danh sách vẫn nhận bit `STRUCTURE` (oracle `invalidation_model` bắt được
+  bản nháp thiếu bước này).
+- **Lỗi** (khoá trùng, `key_of` lệch): hàng cũ được trả lại trước khi báo lỗi, nên cây còn đúng cây của lần áp trước (E1, E2, E3 giữ
+  nguyên).
+- Test: `building_rows_by_scrolling_does_not_copy_the_rest_of_the_tree` đếm số lần thông điệp ngoài danh sách bị chép, ở danh sách
+  chiều cao cố định và danh sách đo chiều cao; trên mã cũ thừa đúng một bản mỗi lần dựng hàng.
+
+Còn lại: khung đó vẫn phân giải lại id, duyệt để áp, layout và dựng chỉ mục input cho cả cây, nên chi phí vẫn tăng theo cỡ cửa sổ. Chưa
+đo phần tiết kiệm; bench cuộn với nhiều nút ngoài danh sách chưa có.

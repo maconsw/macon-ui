@@ -162,7 +162,7 @@ use crate::id::{Key, Segment, WidgetId};
 use crate::layouts::{
     LayoutInput, LayoutNode, LayoutTree, Length, effective_offset, virtual_row_rect,
 };
-use crate::runtime::{ResolvedTree, UiRuntime, elements};
+use crate::runtime::{OldRows, ResolvedTree, UiRuntime, elements};
 use crate::widget_state::scroll::Hold;
 use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use crate::widgets::list::{self, EntryFacts, FactKind, Group, ListEntry, RowSource};
@@ -696,12 +696,28 @@ fn disabled_tree<Msg>(mut element: Element<Msg>) -> Element<Msg> {
     element.disabled(true)
 }
 
-/// Thay con của các danh sách ảo trong `windows` (theo thứ tự cây) bằng các hàng của dải; danh sách khác giữ con. Vô hiệu của
-/// danh sách được chép xuống hàng (hàng không thừa hưởng, xem `Element::disabled`). Lỗi thì `tree` dở dang: nơi gọi bỏ nó.
+/// Thay con của các danh sách ảo trong `windows` (theo thứ tự cây) bằng các hàng của dải, ngay trên `tree`; danh sách khác giữ con. Trả
+/// các con cũ. Vô hiệu của danh sách được chép xuống hàng (hàng không thừa hưởng, xem `Element::disabled`). Lỗi thì `tree` như cũ.
 pub(crate) fn fill<Msg>(
     tree: &mut Element<Msg>,
     windows: &[Window],
     calls: &mut VirtualCalls,
+) -> Result<OldRows<Msg>, VirtualListError> {
+    let mut old = OldRows::new();
+    match fill_into(tree, windows, calls, &mut old) {
+        Ok(()) => Ok(old),
+        Err(e) => {
+            old.restore(tree);
+            Err(e)
+        }
+    }
+}
+
+fn fill_into<Msg>(
+    tree: &mut Element<Msg>,
+    windows: &[Window],
+    calls: &mut VirtualCalls,
+    old: &mut OldRows<Msg>,
 ) -> Result<(), VirtualListError> {
     let mut left = windows.iter().peekable();
     let mut nth = 0;
@@ -713,7 +729,7 @@ pub(crate) fn fill<Msg>(
         if let ElementKind::VirtualList(list) = element.kind() {
             if let Some(window) = left.next_if(|window| window.nth == nth) {
                 let rows = build_rows(list, window, element.style_props().disabled, calls)?;
-                *element.children_mut() = rows;
+                old.replace(element, rows);
             }
             nth += 1;
             continue;
