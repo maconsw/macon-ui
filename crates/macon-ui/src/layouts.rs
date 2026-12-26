@@ -494,10 +494,6 @@ fn snap_rect(r: Rect, scale: f32) -> Rect {
     )
 }
 
-/// Sàn chiều cao (dp) của nút khi chiều cao là `Hug`/`Fill`. Bằng `controls.control_height` của chuẩn nhìn
-/// (mục 3.2 kế hoạch UI); đổi sang đọc từ theme khi U-TOKENS vào `main`.
-const BUTTON_MIN_HEIGHT: f32 = 32.0;
-
 /// Sai số (dp) khi quyết định chữ có cần xuống dòng: bề rộng nội dung nhỏ hơn bề rộng chữ chưa xuống dòng
 /// quá ngưỡng này mới đo lại có `max_width`.
 const WRAP_EPS: f32 = 1.0e-3;
@@ -583,7 +579,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             text: Some(label),
             shrinkable: false,
             padding: Insets::symmetric(theme.spacing.md, theme.spacing.xs),
-            min_height: BUTTON_MIN_HEIGHT,
+            min_height: theme.controls.control_height,
             ..base
         },
         ElementKind::Panel => KindLayout {
@@ -1127,9 +1123,9 @@ fn scroll_info(
 ///   measure again with `max_width` = content width in order to wrap (even when the content width is 0: then
 ///   `max_width` = 0 and the height is decided by the measure; `FixedAdvanceMeasure` treats 0 as no wrapping).
 ///   `Button`: text with `StyleProps::text_style` plus default padding `spacing.md` horizontal and `spacing.xs`
-///   vertical, a `Hug`/`Fill` height no smaller than 32 dp (the control size of the visual standard) on every
+///   vertical, a `Hug`/`Fill` height no smaller than `controls.control_height` on every
 ///   arrangement axis (`Fill` division on a vertical main axis, `Stretch` and `Fill` on the cross axis, `Stack`); an
-///   explicit `Fixed` or `min` is respected, and an explicit `max` smaller than 32 dp beats the floor. Button text does
+///   explicit `Fixed` or `min` is respected, and an explicit `max` smaller than that beats the floor. Button text does
 ///   not wrap.
 /// - `Panel`: like `Column`, default padding `spacing.md` when `Element::padding` has not been called (call
 ///   `padding(Insets::ZERO)` to remove it). Other kinds have no padding by default.
@@ -1203,7 +1199,7 @@ fn scroll_info(
 ///
 /// [`LayoutError::InvalidViewport`] if the viewport is non-finite, negative or larger than [`MAX_DIMENSION`] (a
 /// viewport of 0 is valid: the root has size 0, `Fill` children and empty children also have size 0 unless `min_size`
-/// forces larger; `Fixed` children keep their size and overflow, `Hug`/`Fill` buttons keep the 32 dp height floor);
+/// forces larger; `Fixed` children keep their size and overflow, `Hug`/`Fill` buttons keep the height floor);
 /// [`LayoutError::Reconcile`] if the tree has duplicate keys. Does not panic on any input.
 pub fn layout<Msg>(
     root: &Element<Msg>,

@@ -3544,7 +3544,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 1
+            "tests": 4
           },
           {
             "file": "tests/switch.rs",
@@ -6333,7 +6333,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1208,
+          "line": 1204,
           "name": "layout",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -6977,7 +6977,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 1
+            "tests": 4
           },
           {
             "file": "tests/switch.rs",
@@ -7250,7 +7250,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 1
+            "tests": 4
           },
           {
             "file": "tests/tabs.rs",
@@ -8410,7 +8410,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 1
+            "tests": 4
           },
           {
             "file": "tests/system_theme.rs",
@@ -10563,7 +10563,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 640,
+          "line": 653,
           "name": "MotionTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10595,7 +10595,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 673,
+          "line": 686,
           "name": "Theme",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -10613,6 +10613,14 @@
           "kind": "enum",
           "line": 117,
           "name": "ColorRole",
+          "path": "src/themes.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 640,
+          "name": "Density",
           "path": "src/themes.rs",
           "vis": "pub"
         },
@@ -10871,11 +10879,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 651,
+          "line": 664,
           "methods": [
             {
               "class": "production",
-              "line": 653,
+              "line": 666,
               "name": "new",
               "vis": "pub"
             }
@@ -10887,18 +10895,24 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 692,
+          "line": 705,
           "methods": [
             {
               "class": "production",
-              "line": 694,
+              "line": 707,
               "name": "light",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 734,
+              "line": 747,
               "name": "dark",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 802,
+              "name": "with_density",
               "vis": "pub"
             }
           ],
@@ -10909,11 +10923,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 830,
+          "line": 889,
           "methods": [
             {
               "class": "production",
-              "line": 832,
+              "line": 891,
               "name": "default",
               "vis": ""
             }
@@ -11126,7 +11140,7 @@
           {
             "file": "tests/style_tokens.rs",
             "match": "import",
-            "tests": 1
+            "tests": 4
           },
           {
             "file": "tests/switch.rs",

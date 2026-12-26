@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 88 tệp test tích hợp (1740 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 105 tệp nguồn, 25 widget, 9 seam (trait), 559 `#[test]` trong `src/`, 88 tệp test tích hợp (1743 `#[test]`, 0 không ghép được), 13 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -407,7 +407,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
-  - `style_tokens.rs` (theo import; 1 test)
+  - `style_tokens.rs` (theo import; 4 test)
   - `switch.rs` (theo import; 15 test)
   - `system_theme.rs` (theo import; 4 test)
   - `table.rs` (theo import; 4 test)
@@ -694,7 +694,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
   - struct: `FixedAdvanceMeasure` L59, `LayoutInput` L405, `LayoutNode` L257, `LayoutTree` L347, `ScrollInfo` L156
   - enum: `LayoutError` L428
-  - fn: `layout` L1208, `snap_to_pixel` L465
+  - fn: `layout` L1204, `snap_to_pixel` L465
   - `pub use`: `Align` L33, `Insets` L33, `Justify` L33, `LayoutProps` L33, `Length` L33, `MAX_DIMENSION` L33, `TextMeasure` L32
 - Phương thức (`impl Type`):
   - `FixedAdvanceMeasure` (`src/layouts.rs:63`): `new` L65
@@ -772,7 +772,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
-  - `style_tokens.rs` (theo import; 1 test)
+  - `style_tokens.rs` (theo import; 4 test)
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
   - `table_widgets.rs` (theo import; 13 test)
@@ -822,7 +822,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll.rs` (theo import; 82 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `style_tokens.rs` (theo import; 1 test)
+  - `style_tokens.rs` (theo import; 4 test)
   - `tabs.rs` (theo import; 58 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
@@ -966,7 +966,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
-  - `style_tokens.rs` (theo import; 1 test)
+  - `style_tokens.rs` (theo import; 4 test)
   - `system_theme.rs` (theo import; 4 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 25 test)
@@ -1204,8 +1204,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/themes.rs` [22 test]: (gốc module, mô tả ở trên)
   - `src/themes/roles.rs`: Vai trò của chữ, nền, viền và bậc nổi: khoá chọn token trong `Theme`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::{TextRole, SurfaceRole, BorderRole, Elevation}` (`components` re-export).
 - API (mục `pub` cấp tệp gốc `src/themes.rs`):
-  - struct: `ColorTokens` L74, `ContrastCheck` L158, `ControlTokens` L550, `ElevationLevel` L361, `ElevationTokens` L411, `MotionTokens` L640, `RadiusTokens` L325, `SpacingTokens` L449, `StateLayers` L51, `Theme` L673, `Typography` L485
-  - enum: `ColorRole` L117, `ThemeMode` L41
+  - struct: `ColorTokens` L74, `ContrastCheck` L158, `ControlTokens` L550, `ElevationLevel` L361, `ElevationTokens` L411, `MotionTokens` L653, `RadiusTokens` L325, `SpacingTokens` L449, `StateLayers` L51, `Theme` L686, `Typography` L485
+  - enum: `ColorRole` L117, `Density` L640, `ThemeMode` L41
 - Phương thức (`impl Type`):
   - `StateLayers` (`src/themes.rs:60`): `new` L62
   - `ContrastCheck` (`src/themes.rs:170`): `new` L172, `ratio` L177, `passes` L182
@@ -1216,10 +1216,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `SpacingTokens` (`src/themes.rs:462`): `new` L477
   - `Typography` (`src/themes.rs:504`): `caption_style` L510, `body_style` L515, `title_style` L520, `headline_style` L525, `mono_style` L530, `style_for` L536
   - `ControlTokens` (`src/themes.rs:586`): `new` L592, `target_sizes` L625
-  - `MotionTokens` (`src/themes.rs:651`): `new` L653
-  - `Theme` (`src/themes.rs:692`): `light` L694, `dark` L734
+  - `MotionTokens` (`src/themes.rs:664`): `new` L666
+  - `Theme` (`src/themes.rs:705`): `light` L707, `dark` L747, `with_density` L802
 - `impl Trait for Type`:
-  - `Default for Theme` (`src/themes.rs:830`): `default`
+  - `Default for Theme` (`src/themes.rs:889`): `default`
 - Phụ thuộc: `styles`
 - Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `painter`, `runtime`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 22
@@ -1263,7 +1263,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `slider.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
-  - `style_tokens.rs` (theo import; 1 test)
+  - `style_tokens.rs` (theo import; 4 test)
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)

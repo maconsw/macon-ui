@@ -634,6 +634,19 @@ impl ControlTokens {
     }
 }
 
+/// Experimental: How much room controls and spacing take (see [`Theme::with_density`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum Density {
+    /// Large controls and wide spacing: touch, forms with few fields.
+    Comfortable,
+    /// The sizes of the built-in themes.
+    #[default]
+    Standard,
+    /// Small controls and tight spacing: large tables, tools.
+    Compact,
+}
+
 /// Experimental: Motion durations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -770,6 +783,52 @@ impl Theme {
                 BorderRole::Decorative,
             ),
         )
+    }
+
+    /// Experimental: The same theme with the spacing and the control heights of `density`: all of `spacing`, and
+    /// `control_height`, `compact_height`, `tab_bar_height`, `status_bar_height`, `list_row_height` and `tab_close_size`
+    /// of `controls`. No height goes below the theme's own `min_target`. Everything else is kept, text sizes included.
+    ///
+    /// The values replace those of the theme, also ones the application set: choose the density first, then assign single
+    /// fields.
+    ///
+    /// ```
+    /// use macon_ui::themes::{Density, Theme};
+    /// let theme = Theme::light().with_density(Density::Compact);
+    /// assert!(theme.controls.list_row_height < Theme::light().controls.list_row_height);
+    /// assert!(theme.controls.list_row_height >= theme.controls.min_target);
+    /// ```
+    #[must_use]
+    pub fn with_density(mut self, density: Density) -> Self {
+        // Khoảng cách, rồi chiều cao: điều khiển, gọn, thanh tab, thanh trạng thái, hàng danh sách, nút đóng tab.
+        let (spacing, heights) = match density {
+            Density::Comfortable => (
+                SpacingTokens::new(4.0, 12.0, 16.0, 24.0, 32.0),
+                [40.0, 36.0, 44.0, 28.0, 36.0, 32.0],
+            ),
+            Density::Standard => (
+                SpacingTokens::new(4.0, 8.0, 12.0, 16.0, 24.0),
+                [32.0, 28.0, 36.0, 24.0, 28.0, 28.0],
+            ),
+            Density::Compact => (
+                SpacingTokens::new(2.0, 4.0, 8.0, 12.0, 16.0),
+                [28.0, 24.0, 32.0, 24.0, 24.0, 24.0],
+            ),
+        };
+        let floor = self.controls.min_target;
+        let [control, compact, tab_bar, status_bar, row, close] =
+            heights.map(|height: f32| height.max(floor));
+        self.spacing = spacing;
+        self.controls = ControlTokens {
+            control_height: control,
+            compact_height: compact,
+            tab_bar_height: tab_bar,
+            status_bar_height: status_bar,
+            list_row_height: row,
+            tab_close_size: close,
+            ..self.controls
+        };
+        self
     }
 
     fn with_colors(mode: ThemeMode, colors: ColorTokens, elevation: ElevationTokens) -> Self {
