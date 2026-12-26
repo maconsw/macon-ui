@@ -19,10 +19,14 @@ Hai dữ kiện ở `UiRuntime`: cách nhập gần nhất (con trỏ hay bàn p
 | Nhấn nút con trỏ bất kỳ (chuột hay chạm), kể cả khi focus không đổi | tắt ngay lúc nhấn |
 | Rê, con lăn | không đổi (trừ rê trên mục menu) |
 | `UiCx::focus*`, modal hay menu mở, focus trả về khi đóng | theo lần nhập gần nhất |
+| Focus đặt trước mọi input (app đặt lúc khởi động, modal mở ở khung đầu) | hiện tới lần nhấn nút con trỏ đầu tiên (#159) |
 | Cửa sổ mất rồi có lại focus | như trước khi mất |
 | Rê tới một mục chọn được của menu đang focus | tắt; mục đó thành mục hoạt động |
 | `TextInput`, `TextArea` | luôn hiện khi focus |
 
+- **Trước input đầu tiên thì vòng hiện** (#159, giữ nguyên hành vi). Chưa biết người dùng dùng gì, và hai cách sai không ngang nhau: thừa
+  vòng chỉ là một viền mất ở cú nhấp đầu; thiếu vòng thì Enter hay Space có thể kích hoạt một nút không có dấu gì (WCAG 2.4.7). Rê, lăn và
+  cửa sổ nhận focus không tắt nó. App không muốn vòng lúc khởi động thì đừng đặt focus lúc đó.
 - **Ô nhập luôn hiện vòng**: con trỏ nhấp nháy có lúc tắt và viền ô không đổi khi focus, nên không có vòng thì có lúc không biết chữ sẽ vào
   ô nào. Đây cũng là quy ước của `:focus-visible` trên web và của Windows.
 - **Rê trong menu dời mục hoạt động**: nếu chỉ tắt vòng thì Enter chọn một mục khác mục đang sáng. Chỉ tính khi con trỏ thật sự dời và không

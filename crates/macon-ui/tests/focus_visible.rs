@@ -407,6 +407,59 @@ fn focus_set_by_the_app_follows_the_last_input() {
     assert!(shows(&h), "phím tắt");
 }
 
+/// App đặt focus ngay lúc khởi động: ở `Resized` đầu tiên, trước khi có khung nào.
+struct Startup;
+
+impl Ui for Startup {
+    type Msg = Msg;
+
+    fn update(&mut self, _msg: Msg) {}
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        if matches!(event, PlatformEvent::Resized { .. }) {
+            cx.focus(&at("b"));
+        }
+        EventFlow::Continue
+    }
+
+    fn view(&self) -> Element<Msg> {
+        let body = Element::column(vec![
+            Element::button("A", Msg::Nothing).with_key("a"),
+            Element::button("B", Msg::Nothing).with_key("b"),
+        ]);
+        Element::stack(vec![body.with_key("body")])
+    }
+}
+
+#[test]
+fn focus_set_at_startup_shows_the_ring_until_the_first_press_of_a_button() {
+    let count = |h: &Harness<Startup>| {
+        let mut out = Vec::new();
+        rings_in(h.presented().expect("đã present"), &mut out);
+        out.len()
+    };
+    let mut h = Harness::new(Startup, VIEWPORT);
+    assert_eq!(h.focused(), Some(at("b")));
+    assert_eq!(count(&h), 1, "khung đầu");
+    // Cửa sổ nhận focus, rê và lăn không phải là chọn cách nhập.
+    let empty = Point::new(390.0, 635.0);
+    h.window_focus(true).hover(empty).scroll_at(empty, 1.0);
+    assert_eq!(count(&h), 1, "rê và lăn");
+    h.click_at(empty);
+    assert_eq!(h.focused(), Some(at("b")));
+    assert_eq!(count(&h), 0, "nhấp");
+}
+
+#[test]
+fn a_dialog_open_in_the_first_frame_shows_the_ring_on_its_first_button() {
+    let mut app = Demo::new();
+    app.open = Some(Overlay::Modal);
+    let h = Harness::new(app, VIEWPORT);
+    let ok = WidgetId::from_keys(["modal", "content", "ok"]);
+    assert_eq!(h.focused(), Some(ok));
+    assert!(shows(&h));
+}
+
 #[test]
 fn the_window_getting_the_focus_back_keeps_the_ring_as_it_was() {
     let mut h = start();

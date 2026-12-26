@@ -223,8 +223,12 @@ impl UiCx<'_> {
     /// and [`UiRuntime::focused`] change immediately.
     ///
     /// The focus ring follows the last input of the user: it is drawn after a key press, and not after a mouse click or a
-    /// touch (text inputs always show it; see [`Element::focusable`](crate::components::Element::focusable)). Before any
-    /// input it is drawn.
+    /// touch (text inputs always show it; see [`Element::focusable`](crate::components::Element::focusable)).
+    ///
+    /// Before any input, for example when the application sets the focus at startup, the ring is drawn, and it stays
+    /// until the first press of a mouse button or a touch. This is on purpose: Enter or Space may already act on that
+    /// widget, and a keyboard user has no other sign of where the focus is. An application that does not want a ring at
+    /// startup should not set the focus there; Tab then starts at the first focusable widget.
     ///
     /// A widget scrolled out of a `ScrollView`'s viewport is still focusable and is scrolled into view, even if it
     /// already holds focus (`focus_next` and `focus_prev` do the same).
