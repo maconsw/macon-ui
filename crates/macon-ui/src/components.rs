@@ -18,6 +18,7 @@ use crate::components::kinds::modal::Placement;
 use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::progress::ProgressBar;
 use crate::components::kinds::radio::{Radio, RadioSpec};
+use crate::components::kinds::rich_text::RichText;
 use crate::components::kinds::slider::Slider;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
@@ -241,6 +242,9 @@ pub enum ElementKind<Msg> {
         /// The content is no narrower than the anchor.
         match_width: bool,
     },
+    /// Experimental: Text made of styled runs that the user can select and copy (U-RICH-TEXT, see
+    /// [`crate::widgets::rich_text`]): a leaf element; built with [`Element::rich_text`].
+    RichText(RichText),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -275,6 +279,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Slider(_) => "slider",
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
             Self::Popup { .. } => "popup",
+            Self::RichText(_) => "rich_text",
         }
     }
 }
@@ -832,6 +837,7 @@ impl<Msg> Element<Msg> {
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 // Nhóm rỗng không có gì để focus.
                 ElementKind::RadioGroup(spec) => spec.count > 0,
+                ElementKind::RichText(rich) => rich.can_select(),
                 ElementKind::Label { .. }
                 | ElementKind::Panel
                 | ElementKind::Row

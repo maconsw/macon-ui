@@ -15,6 +15,7 @@ pub(crate) mod modal;
 pub(crate) mod popup;
 pub(crate) mod progress;
 pub(crate) mod radio;
+pub(crate) mod rich_text;
 pub(crate) mod slider;
 pub(crate) mod split;
 pub(crate) mod switch;

@@ -97,6 +97,10 @@
 //! containing a `list` node, whose items are dedicated `list_entry` rows (`ListEntry::Menu`, `ListEntry::Separator`).
 //! A select is a button and a menu anchored to it.
 //!
+//! [`rich_text`] (U-RICH-TEXT) is text made of styled runs ([`RichText`](rich_text::RichText)) that wraps as one flow
+//! and that the user can select and copy. Layout places its lines (`layouts/rich.rs`), so painting and hit-testing read
+//! the same lines; the selection is in `WidgetState`.
+//!
 //! [`tooltip`] (U-CONTEXT-MENU) is the tooltip of any element: a property of `Element`, not an `ElementKind`, so it
 //! has no node. When it shows is decided by `dispatch::tooltip`; this file places it and paints it after everything
 //! else.
@@ -114,6 +118,7 @@ pub mod panel;
 pub mod popup;
 pub mod progress;
 pub mod radio;
+pub mod rich_text;
 pub mod scroll;
 pub mod select;
 pub mod slider;

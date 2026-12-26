@@ -8,6 +8,7 @@ use crate::id::Key;
 use crate::text_edit::TextEditState;
 
 pub(crate) mod canvas;
+pub(crate) mod rich_text;
 pub(crate) mod scroll;
 pub(crate) mod virtual_list;
 
@@ -57,6 +58,9 @@ pub struct WidgetState {
     /// Vòng focus của widget đang focus có được vẽ không, theo cách focus tới nó và phím đã bấm sau đó (`dispatch`, mục "Vòng
     /// focus"); `false` khi không focus. Chỉ `UiRuntime::set_focus` và `UiRuntime::show_focus_ring` đổi nó (H5).
     pub(crate) focus_visible: bool,
+    /// Vùng chọn (rỗng hay không) của `RichText` chọn được; `None` với widget khác. Chỉ `UiRuntime::sync_rich_text`,
+    /// `select_text` và `select_all_text` đổi nó (H5).
+    pub(crate) rich_text: Option<rich_text::TextSelection>,
 }
 
 /// Khoá của lần đưa con trỏ vào tầm nhìn: con trỏ, điểm neo, độ dài chuỗi đã chốt, vị trí con trỏ trong preedit.

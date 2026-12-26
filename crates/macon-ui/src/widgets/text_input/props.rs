@@ -410,8 +410,8 @@ fn text_frames_match_the_grapheme_model() {
         let (shown, range) = edit.display();
         assert_eq!(painted, if shown.is_empty() { "" } else { shown.as_str() });
         let bytes = oracle_boundaries(&painted);
-        let xs = frame.stops.xs.clone();
-        assert_eq!(frame.stops.bytes, bytes, "{what}");
+        let xs = frame.stops.xs().to_vec();
+        assert_eq!(frame.stops.bytes(), bytes, "{what}");
         assert_eq!(xs.len(), bytes.len(), "{what}");
         assert!(
             xs.iter().all(|x| x.is_finite() && *x >= 0.0),
@@ -917,7 +917,7 @@ fn hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets() {
         assert_eq!(frame.targets(), (txs, tbytes), "{name}: tập đích");
         let painted = frame.painted().to_owned();
         let painted_b = oracle_boundaries(&painted);
-        let model = reference_targets(committed, &edit, &painted_b, &frame.stops.xs);
+        let model = reference_targets(committed, &edit, &painted_b, frame.stops.xs());
         assert_eq!(
             (&model.xs[..], &model.bytes[..]),
             (txs, tbytes),

@@ -34,6 +34,7 @@ use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, cla
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
+use crate::widget_state::rich_text::TextSelection;
 use crate::widget_state::scroll::{PendingScroll, ScrollIntent};
 use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use std::collections::HashSet;
@@ -499,6 +500,8 @@ pub struct UiRuntime {
     /// Widget đang focus nhận focus từ con trỏ và từ đó người dùng chưa tự đặt hàng hoạt động nào (phím, nhấn, rê): ở menu thì
     /// mục đầu đang hoạt động mà chưa có dấu gì cho thấy (`dispatch::list_navigate`).
     row_untouched: bool,
+    /// `RichText` đang giữ vùng chọn của cửa sổ (có thể đã rời cây).
+    text_owner: Option<WidgetId>,
     hover: Option<WidgetId>,
     /// Modal đang mở (U-OVERLAY), theo **thứ tự cây** (thứ tự duyệt trước, không phải thứ tự mở): phần tử cuối là
     /// modal trên cùng. Dựng lại mỗi khung từ cây; chỉ `dispatch::settle_overlays` ghi.
@@ -1443,6 +1446,66 @@ impl UiRuntime {
             }
             _ => false,
         }
+    }
+
+    /// Vùng chọn của `RichText` `id` theo chữ `text` của khung vừa dựng (`None`: không chọn được): giữ hay bỏ theo
+    /// [`TextSelection::on_text`].
+    pub(crate) fn sync_rich_text(&mut self, id: &WidgetId, text: Option<&std::sync::Arc<str>>) {
+        let Some(state) = self.state(id) else {
+            return;
+        };
+        let next = match (&state.rich_text, text) {
+            (Some(old), Some(text)) if std::sync::Arc::ptr_eq(&old.text, text) => return,
+            (None, None) => return,
+            (Some(old), Some(text)) => Some(old.on_text(text)),
+            (None, Some(text)) => Some(TextSelection::new(text.clone())),
+            (Some(_), None) => None,
+        };
+        if let Some(entry) = self.node_mut(id) {
+            entry.state.rich_text = next;
+        }
+    }
+
+    /// Đặt vùng chọn của `RichText` `id` từ `anchor` tới `caret` (byte, ranh giới grapheme của chữ), và bỏ vùng chọn của phần
+    /// tử khác: cả cửa sổ có nhiều nhất một vùng chọn. `true` nếu có đổi.
+    pub(crate) fn select_text(&mut self, id: &WidgetId, anchor: usize, caret: usize) -> bool {
+        let Some(old) = self.state(id).and_then(|state| state.rich_text.as_ref()) else {
+            return false;
+        };
+        let next = TextSelection {
+            anchor,
+            caret,
+            ..old.clone()
+        };
+        let changed = next != *old;
+        self.put_selection(id, next) | changed
+    }
+
+    /// Chọn cả chữ của `RichText` `id`; `false` nếu `id` không phải `RichText` chọn được.
+    pub(crate) fn select_all_text(&mut self, id: &WidgetId) -> bool {
+        let all = self.state(id).and_then(|state| state.rich_text.as_ref());
+        let Some(all) = all.map(TextSelection::all) else {
+            return false;
+        };
+        self.put_selection(id, all);
+        true
+    }
+
+    /// Ghi vùng chọn của `id`; `true` nếu phải bỏ vùng chọn của phần tử khác.
+    fn put_selection(&mut self, id: &WidgetId, selection: TextSelection) -> bool {
+        let other = self.text_owner.take().filter(|other| other != id);
+        let mut cleared = false;
+        if let Some(entry) = other.as_ref().and_then(|other| self.node_mut(other))
+            && let Some(old) = &mut entry.state.rich_text
+        {
+            cleared = old.selected().is_some();
+            *old = old.collapsed();
+        }
+        self.text_owner = Some(id.clone());
+        if let Some(entry) = self.node_mut(id) {
+            entry.state.rich_text = Some(selection);
+        }
+        cleared
     }
 
     /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus

@@ -342,6 +342,11 @@
 //! tiếp; Space chọn mục hiện tại, không lặp ([`radio_key`]). Không có mục hoạt động nào được giữ ở runtime: mục hiện tại tính từ
 //! `selected` của cây, hay từ mục vừa phát khi `view` chưa chạy lại ([`sent`]).
 //!
+//! # Chữ nhiều kiểu (`rich_text`, U-RICH-TEXT)
+//!
+//! Nhấn thì đặt điểm neo, giữ capture và bắt đầu kéo; vùng chọn ở `WidgetState::rich_text` đổi ngay, không có thông điệp nào cho app
+//! ([`rich_text`]). Ctrl+A, Ctrl+C, Ctrl+Insert khi nó đang focus được dùng ở đây; phím khác bị nuốt (như nút).
+//!
 //! # Thanh trượt (`slider`, U-FORMS)
 //!
 //! Nhấn thì giữ capture và bắt đầu kéo; `on_change` phát ngay trong lúc kéo, cùng đường với mọi thông điệp của con trỏ ([`slider`]). Đang
@@ -397,6 +402,7 @@ use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{FocusIndex, KeyDest, Keyboard};
 use crate::layout_types::intersect;
 use crate::layouts::dock::DockFrame;
+use crate::layouts::rich::RichLayout;
 use crate::layouts::split::SplitFrame;
 use crate::layouts::{LayoutTree, ScrollInfo};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
@@ -417,6 +423,7 @@ use crate::widgets::virtual_list::VirtualRows;
 
 mod context_menu;
 pub(crate) mod dock;
+pub(crate) mod rich_text;
 mod sent;
 mod slider;
 pub(crate) mod split;
@@ -486,6 +493,8 @@ pub(crate) enum Behavior<Msg> {
     Slider(Box<Slider<Msg>>),
     /// Vùng chứa của một `dock`: như `SplitPane`, vạch đọc tỉ lệ và thông điệp ở đây ([`split`]).
     Dock(Box<DockParts<Msg>>),
+    /// Chữ nhiều kiểu chọn được: kéo, nhấp đúp, phím chọn hết và chép ở [`rich_text`]; vùng chọn ở `WidgetState::rich_text`.
+    RichText,
 }
 
 /// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `style`: kiểu
@@ -528,6 +537,8 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, style: &StyleProps) -> Behav
         ElementKind::RadioGroup(spec) => Behavior::RadioGroup(Box::new(spec.clone())),
         ElementKind::Radio(_) => Behavior::Radio,
         ElementKind::Slider(spec) => Behavior::Slider(Box::new(spec.clone())),
+        ElementKind::RichText(rich) if rich.can_select() => Behavior::RichText,
+        ElementKind::RichText(_) => Behavior::Inert,
         ElementKind::Switch(switch) => Behavior::Checkbox {
             on_toggle: switch.on_toggle.clone(),
         },
@@ -591,6 +602,8 @@ pub(crate) struct InputNode<Msg> {
     split: Option<Arc<SplitFrame>>,
     /// Phép chia đã áp của một vạch trong `dock` (từ layout của cùng khung); `None` với widget khác.
     dock: Option<DockFrame>,
+    /// Các dòng chữ của `RichText` (từ layout của cùng khung); `None` với widget khác.
+    rich: Option<Arc<RichLayout>>,
     /// ↓ kích hoạt nút như Enter (nút của `Select`).
     down_activates: bool,
     /// Đăng ký menu ngữ cảnh ([`context_menu`]).
@@ -744,9 +757,16 @@ impl<Msg: Clone> InputIndex<Msg> {
                 })
             });
             voids.push(void);
-            let ((rect, content), clip, empty, scroll, (divided, dock), painted) =
+            let ((rect, content), clip, empty, scroll, (divided, dock, rich), painted) =
                 layout.get(&id).map_or(
-                    (Default::default(), None, false, None, (None, None), false),
+                    (
+                        Default::default(),
+                        None,
+                        false,
+                        None,
+                        (None, None, None),
+                        false,
+                    ),
                     |node| {
                         // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
                         // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
@@ -768,7 +788,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                             clip,
                             empty,
                             node.scroll,
-                            (node.split.clone(), node.dock),
+                            (node.split.clone(), node.dock, node.rich.clone()),
                             crate::painter::visible(node),
                         )
                     },
@@ -794,6 +814,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::Button { .. }
                 | Behavior::Checkbox { .. }
                 | Behavior::Slider(_)
+                | Behavior::RichText
                 | Behavior::Radio
                 | Behavior::TabBar(_)
                 | Behavior::TextInput { .. }
@@ -821,6 +842,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 | Behavior::Radio
                 | Behavior::TabBar(_)
                 | Behavior::ListEntry(_) => (CursorIcon::Pointer, KeyCapture::NONE, false),
+                Behavior::RichText => (CursorIcon::Text, KeyCapture::NONE, false),
                 Behavior::Splitter(axis) => (split::cursor_for(*axis), KeyCapture::NONE, false),
                 Behavior::Canvas(canvas) => (
                     canvas.cursor,
@@ -862,6 +884,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 scroll,
                 split: divided,
                 dock,
+                rich,
                 down_activates: element.down_activates(),
                 on_context_menu: element.context_menu().cloned(),
                 tooltip: element.tooltip_text().cloned(),
@@ -1007,6 +1030,7 @@ impl<Msg> InputIndex<Msg> {
             | Behavior::Button { .. }
             | Behavior::Checkbox { .. }
             | Behavior::Slider(_)
+            | Behavior::RichText
             | Behavior::RadioGroup(_)
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
@@ -1201,6 +1225,8 @@ pub(crate) struct InputState {
     tab_drag: Option<dock::TabDrag>,
     /// Lần kéo thanh trượt đang giữ ([`slider`]).
     slider: Option<slider::SliderDrag>,
+    /// Lần kéo chọn chữ đang giữ ([`rich_text`]).
+    rich_drag: Option<rich_text::RichDrag>,
     /// Mục mà mỗi `radio_group` đã phát từ lần `view` gần nhất ([`sent`]).
     radio_sent: sent::Sent<usize>,
     /// Giá trị mà mỗi `slider` đã phát từ lần `view` gần nhất ([`sent`]).
@@ -1324,6 +1350,7 @@ impl Default for InputState {
             split: split::SplitState::default(),
             tab_drag: None,
             slider: None,
+            rich_drag: None,
             radio_sent: sent::Sent::default(),
             slider_sent: sent::Sent::default(),
             dock_focus: None,
@@ -1916,6 +1943,7 @@ pub(crate) fn pointer_moved<Msg: Clone>(
     let mut messages = split::drag_to(env, position);
     messages.extend(slider::drag_to(env, position));
     dock::drag_to(env, position);
+    rich_text::drag_to(env, position);
     sync_and_redraw(env);
     Routed::messages(messages).with_canvas(CanvasInput::Pointer {
         event: event.clone(),
@@ -2153,6 +2181,7 @@ fn press<Msg: Clone>(
     let mut changed = split::cancel(env.runtime, env.input);
     changed |= dock::cancel(env.runtime, env.input);
     env.input.slider = None;
+    env.input.rich_drag = None;
     let mut messages = Vec::new();
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
     let stale = env.runtime.capture_mut().press_while_captured();
@@ -2179,6 +2208,7 @@ fn press<Msg: Clone>(
         | Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Modal { .. }
@@ -2202,6 +2232,7 @@ fn press<Msg: Clone>(
             click_step(env, ClickStep::Cut);
         }
         Some(node) => {
+            let mut clicks = None;
             // Chỉ widget tương tác (nút, widget focus được, canvas có bộ nhận) mới đếm nhấp; đích chỉ có hình con trỏ
             // thì cắt chuỗi nhấp. Lần nhấn chỉ ghi số đếm dự kiến: chuỗi chỉ tăng khi nhả hoàn tất cú nhấp (`release`).
             if node.interactive {
@@ -2211,7 +2242,7 @@ fn press<Msg: Clone>(
                     Behavior::ListEntry(_) => CountOn::Complete,
                     _ => CountOn::Press,
                 };
-                click_step(env, ClickStep::Press(&life_of_node(node), on));
+                clicks = click_step(env, ClickStep::Press(&life_of_node(node), on));
             } else {
                 click_step(env, ClickStep::Cut);
             }
@@ -2242,6 +2273,7 @@ fn press<Msg: Clone>(
                 split::press(env, node, position);
                 dock::press(env, node, position);
                 messages = slider::press(env, node, position);
+                rich_text::press(env, node, position, clicks);
             }
         }
     }
@@ -2288,6 +2320,7 @@ fn cancel_hold<Msg>(env: &mut Env<'_, Msg>, owner: Option<&WidgetId>) {
     env.input.scroll_drag = None;
     env.input.text_drag = None;
     env.input.slider = None;
+    env.input.rich_drag = None;
     split::cancel(env.runtime, env.input);
     if let Some(owner) = owner {
         set_pressed(env.runtime, owner, false);
@@ -2307,6 +2340,7 @@ fn release<Msg: Clone>(
     env.input.text_drag = None;
     let mut messages = split::release(env, position);
     messages.extend(slider::release(env, position));
+    rich_text::release(env, position);
     let dropped = dock::release(env, position);
     let mut tab_press = env.input.presses.release(TabButton::Primary);
     if let Some(dropped) = dropped {
@@ -2359,6 +2393,7 @@ fn release<Msg: Clone>(
             | Behavior::Button { .. }
             | Behavior::Checkbox { .. }
             | Behavior::Slider(_)
+            | Behavior::RichText
             | Behavior::RadioGroup(_)
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
@@ -2431,6 +2466,7 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Button { .. }
             | Behavior::Checkbox { .. }
             | Behavior::Slider(_)
+            | Behavior::RichText
             | Behavior::RadioGroup(_)
             | Behavior::Radio
             | Behavior::Modal { .. }
@@ -2615,6 +2651,7 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::Inert
         | Behavior::Canvas(_)
         | Behavior::List(_)
@@ -3042,6 +3079,7 @@ pub(crate) fn scroll<Msg: Clone>(
                 | Behavior::Button { .. }
                 | Behavior::Checkbox { .. }
                 | Behavior::Slider(_)
+                | Behavior::RichText
                 | Behavior::RadioGroup(_)
                 | Behavior::Radio
                 | Behavior::Modal { .. }
@@ -3359,8 +3397,10 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
         // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
         // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
         // Ô nhập cũng vậy: mọi phím tới nó được chuyển tiếp rồi giao qua cổng (mục "Ô nhập văn bản").
+        // Chữ nhiều kiểu: `rich_text::key`, xét trước hàm này.
         Behavior::Modal { .. }
         | Behavior::Inert
+        | Behavior::RichText
         | Behavior::Radio
         | Behavior::Canvas(_)
         | Behavior::ListEntry(_)
@@ -3389,6 +3429,7 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Modal { .. }
@@ -3415,6 +3456,10 @@ fn key_action<Msg: Clone>(
         list_jump(env, node, letter);
         return Some(Vec::new());
     }
+    // Không đụng vòng focus: như phím tắt trong ô nhập.
+    if matches!(node.behavior, Behavior::RichText) && rich_text::key(env, node, key, modifiers) {
+        return Some(Vec::new());
+    }
     if !handles_key(node, key, modifiers) {
         return None;
     }
@@ -3439,6 +3484,7 @@ fn key_action<Msg: Clone>(
         Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Radio
+        | Behavior::RichText
         | Behavior::Modal { .. }
         | Behavior::Inert
         | Behavior::ListEntry(_)
@@ -3651,6 +3697,7 @@ fn route_key_repeat<Msg: Clone>(
                     | Behavior::Button { .. }
                     | Behavior::Checkbox { .. }
                     | Behavior::Slider(_)
+                    | Behavior::RichText
                     | Behavior::RadioGroup(_)
                     | Behavior::Radio
                     | Behavior::Modal { .. }
@@ -3739,6 +3786,7 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Modal { .. }
@@ -3770,6 +3818,7 @@ fn canvas_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Modal { .. }
@@ -4195,6 +4244,7 @@ pub(crate) fn text_input_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Modal { .. }
@@ -4221,6 +4271,7 @@ pub(crate) fn text_area_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Slider(_)
+        | Behavior::RichText
         | Behavior::RadioGroup(_)
         | Behavior::Radio
         | Behavior::Modal { .. }
@@ -4371,6 +4422,7 @@ pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRun
             | Behavior::Button { .. }
             | Behavior::Checkbox { .. }
             | Behavior::Slider(_)
+            | Behavior::RichText
             | Behavior::RadioGroup(_)
             | Behavior::Radio
             | Behavior::Modal { .. }
@@ -4497,6 +4549,7 @@ mod tests {
             scroll: None,
             split: None,
             dock: None,
+            rich: None,
             down_activates: false,
             on_context_menu: None,
             tooltip: None,
