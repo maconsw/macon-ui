@@ -1761,6 +1761,8 @@ mod model {
         pub focused: bool,
         /// Điểm dừng của Tab đang focus: 0 không, 1 nút trước, 2 danh sách, 3 nút sau.
         pub stop: u8,
+        /// Vòng focus hiện (khi danh sách có focus): lần đổi focus hay phím gần nhất là của bàn phím, không phải cú nhấp.
+        pub ring: bool,
         pub expected: Vec<Msg>,
         next_key: usize,
         /// Số lần mỗi nhánh (phím × kết quả) của `key` đã chạy (xem `Cov`).
@@ -1853,6 +1855,7 @@ mod model {
                 stored: None,
                 focused: false,
                 stop: 0,
+                ring: true,
                 expected: Vec::new(),
                 next_key: 0,
                 cov: Cov::new(),
@@ -1995,6 +1998,7 @@ mod model {
                 _ => unreachable!("phím ngoài tập thử"),
             };
             *self.cov.entry((key_name(key), branch)).or_default() += 1;
+            self.ring = true;
             self.stored = Some(rows[to].key.clone());
             for msg in sent {
                 self.apply(msg);
@@ -2009,6 +2013,7 @@ mod model {
                 return;
             };
             self.focused = true;
+            self.ring = false;
             self.stop = 2;
             self.stored = Some(row.key.clone());
             for n in 1..=count {
@@ -2137,6 +2142,7 @@ mod model {
                     let back = rng.chance(50);
                     model.stop = model.tab(back);
                     model.focused = model.stop == 2;
+                    model.ring = true;
                     h.press(if back { "Shift+Tab" } else { "Tab" });
                     when = format!("{when}: Tab (điểm dừng {})", model.stop);
                 }
@@ -2202,7 +2208,7 @@ mod model {
                 "{when}: hàng hoạt động {key} ngoài khung: {r:?} / {sv:?}"
             );
         }
-        // Vòng focus: đúng một, trên hàng hoạt động, khi và chỉ khi danh sách có focus và có hàng thấy được.
+        // Vòng focus: đúng một, trên hàng hoạt động, khi và chỉ khi danh sách có focus từ bàn phím và có hàng thấy được.
         let theme = Theme::light();
         let list = h.render().clone();
         let rings: Vec<Rect> = flat(&list)
@@ -2219,14 +2225,15 @@ mod model {
                 _ => None,
             })
             .collect();
-        // Có focus và hàng hoạt động giao clip của `ScrollView` thì **đúng một** vòng (không vẽ thì test này phải đỏ); không
-        // focus thì không vòng nào; hàng hoạt động nằm ngoài clip thì không có vòng để kiểm.
+        // Có focus từ bàn phím và hàng hoạt động giao clip của `ScrollView` thì **đúng một** vòng (không vẽ thì test này phải
+        // đỏ); không focus hay vừa nhấp thì không vòng nào; hàng hoạt động nằm ngoài clip thì không có vòng để kiểm.
         let visible = model.stored.as_ref().is_some_and(|key| {
             let sv = h.rect_of(&sv_id()).expect("sv");
             let r = rect(h, key);
             r.origin.y < sv.origin.y + sv.size.height && r.origin.y + r.size.height > sv.origin.y
         });
-        if model.focused && visible {
+        let ringed = model.focused && model.ring;
+        if ringed && visible {
             assert_eq!(
                 rings.len(),
                 1,
@@ -2246,10 +2253,10 @@ mod model {
                 "{when}: vòng focus khi danh sách không focus"
             );
         }
-        if !model.focused {
+        if !ringed {
             assert!(
                 rings.is_empty(),
-                "{when}: vòng focus khi danh sách không focus"
+                "{when}: vòng focus khi danh sách không focus hay vừa được nhấp"
             );
         }
     }

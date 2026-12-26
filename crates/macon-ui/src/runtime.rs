@@ -493,6 +493,12 @@ pub struct UiRuntime {
     painted_copies: u64,
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
+    /// Lần input gần nhất là con trỏ (chuột hay chạm), không phải bàn phím; chưa có input nào thì `false`. Quyết định
+    /// `WidgetState::focus_visible` của mọi lần đổi focus ([`Self::set_focus`]).
+    pointer_last: bool,
+    /// Widget đang focus nhận focus từ con trỏ và từ đó người dùng chưa tự đặt hàng hoạt động nào (phím, nhấn, rê): ở menu thì
+    /// mục đầu đang hoạt động mà chưa có dấu gì cho thấy (`dispatch::list_navigate`).
+    row_untouched: bool,
     hover: Option<WidgetId>,
     /// Modal đang mở (U-OVERLAY), theo **thứ tự cây** (thứ tự duyệt trước, không phải thứ tự mở): phần tử cuối là
     /// modal trên cùng. Dựng lại mỗi khung từ cây; chỉ `dispatch::settle_overlays` ghi.
@@ -1183,6 +1189,9 @@ impl UiRuntime {
     /// gỡ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
     /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) cũng vậy. Chữ dở không mất: nó chờ ở
     /// [`Self::take_interrupted`] để `UiApp` chốt vào đúng ô đó (ui#66).
+    ///
+    /// Vòng focus của widget mới hiện khi và chỉ khi lần input gần nhất không phải con trỏ (#150): mọi đường đổi focus (Tab,
+    /// nhấp, `UiCx::focus`, modal mở hay đóng) theo cùng một quy tắc.
     pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
         let id = id.filter(|i| self.index.contains_key(i));
         if self.focus == id {
@@ -1191,6 +1200,7 @@ impl UiRuntime {
         if let Some(old) = self.focus.take() {
             if let Some(entry) = self.node_mut(&old) {
                 entry.state.focused = false;
+                entry.state.focus_visible = false;
             }
             self.interrupt_composition(&old);
         }
@@ -1200,7 +1210,47 @@ impl UiRuntime {
             entry.state.focused = true;
         }
         self.focus = id;
+        self.row_untouched = self.pointer_last;
+        self.show_focus_ring(!self.pointer_last);
         true
+    }
+
+    /// Bật hay tắt vòng focus của widget đang focus (`WidgetState::focus_visible`); `true` nếu có đổi (bit `PAINT`).
+    pub(crate) fn show_focus_ring(&mut self, yes: bool) -> bool {
+        if self.focus.is_none() || self.focus_visible() == yes {
+            return false;
+        }
+        let focus = self.focus.clone();
+        match focus.and_then(|id| self.node_mut(&id)) {
+            Some(entry) => {
+                entry.state.focus_visible = yes;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Vòng focus của widget đang focus có hiện không; không có focus thì `false`.
+    pub(crate) fn focus_visible(&self) -> bool {
+        self.focus
+            .as_ref()
+            .and_then(|id| self.state(id))
+            .is_some_and(|state| state.focus_visible)
+    }
+
+    /// Focus đến từ con trỏ và người dùng chưa tự đặt hàng hoạt động nào từ lúc đó.
+    pub(crate) fn row_untouched(&self) -> bool {
+        self.row_untouched
+    }
+
+    /// Người dùng vừa đặt hàng hoạt động.
+    pub(crate) fn touch_row(&mut self) {
+        self.row_untouched = false;
+    }
+
+    /// Ghi lại cách nhập vừa dùng: con trỏ (`true`) hay bàn phím.
+    pub(crate) fn set_pointer_last(&mut self, pointer: bool) {
+        self.pointer_last = pointer;
     }
 
     /// Experimental: The scroll offset (dp) the runtime holds for widget `id`, `None` if the widget is not in the
@@ -1957,12 +2007,16 @@ mod runtime_tests {
         use crate::text_edit::TextEditState;
         use crate::widgets::text_area::AreaCaret;
         type Write = fn(&mut UiRuntime, &WidgetId);
-        let writes: [(&str, Write); 11] = [
+        let writes: [(&str, Write); 12] = [
             ("state_mut", |rt, id| {
                 rt.state_mut(id).expect("có state").pressed = true;
             }),
             ("set_focus", |rt, id| {
                 assert!(rt.set_focus(Some(id.clone())))
+            }),
+            ("show_focus_ring", |rt, id| {
+                rt.set_focus(Some(id.clone()));
+                assert!(rt.show_focus_ring(false));
             }),
             ("set_hover", |rt, id| {
                 assert!(rt.set_hover(Some(id.clone())))

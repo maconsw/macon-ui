@@ -466,7 +466,8 @@ pub struct ControlTokens {
     pub tab_close_size: f32,
     /// Icon side: 16.
     pub icon_size: f32,
-    /// Focus ring thickness: 2.
+    /// Focus ring thickness: 2. 0 draws no focus ring at all, text inputs included: the application must then show the
+    /// focus in another way. A negative or non-finite value counts as 2.
     pub focus_ring_width: f32,
     /// `outline` border thickness: 1.
     pub outline_width: f32,
@@ -476,13 +477,17 @@ pub struct ControlTokens {
     /// Experimental: Thickness of the `split_pane` drag divider: 8 (see [`crate::widgets::split`] on this size
     /// versus `min_target`).
     pub splitter_size: f32,
+    /// Experimental: Draw the focus ring whenever a widget has the focus, also after a mouse click or a touch: `false`.
+    /// By default the ring appears only when the focus comes from the keyboard (see
+    /// [`Element::focusable`](crate::components::Element::focusable)).
+    pub focus_ring_always: bool,
 }
 
 impl ControlTokens {
     /// Experimental: Build from twelve sizes (dp), in field order: `min_target`, `control_height`,
     /// `compact_height`, `tab_bar_height`, `status_bar_height`, `sidebar_width`, `list_row_height`,
-    /// `tab_close_size`, `icon_size`, `focus_ring_width`, `outline_width`, `scrollbar_width`. `splitter_size` is 8;
-    /// assign that field to change it.
+    /// `tab_close_size`, `icon_size`, `focus_ring_width`, `outline_width`, `scrollbar_width`. `splitter_size` is 8
+    /// and `focus_ring_always` is `false`; assign those fields to change them.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
         min_target: f32,
@@ -512,6 +517,7 @@ impl ControlTokens {
             outline_width,
             scrollbar_width,
             splitter_size: 8.0,
+            focus_ring_always: false,
         }
     }
 
@@ -695,6 +701,7 @@ impl Theme {
                 outline_width: 1.0,
                 scrollbar_width: 6.0,
                 splitter_size: 8.0,
+                focus_ring_always: false,
             },
         }
     }

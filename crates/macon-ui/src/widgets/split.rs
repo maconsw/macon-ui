@@ -67,8 +67,8 @@
 //! [`audit_targets`](crate::testing::audit_targets) accepts this thickness as a project exception; an app that must
 //! meet 2.5.8 raises the token to 24.
 //!
-//! Each pane clips its content. The focus ring lies **outside** the widget, so a focusable widget placed flush against
-//! the pane edge has its ring cut off: give the pane content a `padding` of at least
+//! Each pane clips its content. The focus ring lies **outside** the widget; for a widget flush with the pane edge it is
+//! drawn inside that edge, over the widget. To keep it off the widget, give the pane content a `padding` of at least
 //! `Theme::controls.focus_ring_width`.
 //!
 //! # A table with draggable columns

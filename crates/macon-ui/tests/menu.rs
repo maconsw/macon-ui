@@ -454,6 +454,18 @@ fn choosing_an_option_with_the_keyboard_starts_at_the_current_one() {
 }
 
 #[test]
+fn the_down_arrow_after_opening_with_the_mouse_starts_at_what_is_visible() {
+    // Chưa có giá trị: tới lựa chọn đầu. Có giá trị (nền chọn đã thấy): tới lựa chọn kế tiếp.
+    for (value, expected) in [(None, 0), (Some(0), 1), (Some(1), 2)] {
+        let mut h = picker(value, false);
+        h.click(&button());
+        h.key(NamedKey::ArrowDown);
+        h.key(NamedKey::Enter);
+        assert_eq!(h.app().value, Some(expected), "{value:?}");
+    }
+}
+
+#[test]
 fn the_down_arrow_opens_the_select_and_does_not_move_in_the_list() {
     let mut h = picker(Some(1), false);
     h.press("Tab");

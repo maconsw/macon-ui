@@ -195,10 +195,10 @@ pub(crate) fn visible(node: &LayoutNode) -> bool {
     has_area(node.rect) && node.clip.is_none_or(|clip| overlaps(node.rect, clip))
 }
 
-/// Độ dày vòng focus (`controls.focus_ring_width`; không hợp lệ thì 2 dp).
+/// Độ dày vòng focus (`controls.focus_ring_width`): 0 là không vẽ vòng; âm hay không hữu hạn thì 2 dp.
 pub(crate) fn focus_ring_width(theme: &Theme) -> f32 {
     match theme.controls.focus_ring_width {
-        w if w.is_finite() && w > 0.0 => w,
+        w if w.is_finite() && w >= 0.0 => w,
         _ => 2.0,
     }
 }

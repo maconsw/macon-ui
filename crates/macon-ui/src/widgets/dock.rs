@@ -72,8 +72,8 @@
 //! the two edges, each emitted immediately. Tab follows tree order: tab bar, content, divider. Tab bar keys are at
 //! [`crate::widgets::tabs`]; the app moves focus to a tab bar with [`dock_tabs_key`].
 //!
-//! Like a `split` pane, each content is clipped to the pane: give it a `padding` at least equal to
-//! `Theme::controls.focus_ring_width` so the focus ring of a widget flush with the edge is not lost.
+//! Like a `split` pane, each content is clipped to the pane: the focus ring of a widget flush with the edge is drawn
+//! inside that edge, over the widget. A `padding` of at least `Theme::controls.focus_ring_width` keeps it off the widget.
 
 use crate::components::kinds::dock::{DockPart, dock_splitter_key};
 use crate::components::{Element, ElementKind};

@@ -15,5 +15,3 @@ clip 8.00,44.00 60.00x101.00
   rect 12.00,108.00 52.00x1.00 fill=#444444FF r=0.00 border=none
 clip 12.00,113.00 52.00x28.00
   text 24.00,118.00 "Dán" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
-clip 8.00,44.00 60.00x101.00
-  rect 12.00,76.00 52.00x28.00 fill=#00000000 r=0.00 border=2.00/#8AB4F8FF

@@ -28,7 +28,8 @@
 //! - Esc or a click outside emits `on_dismiss`; clicking a disabled item or separator does nothing.
 //!
 //! On opening, the menu takes focus; the active item is the first choosable `selected` item, else the first choosable
-//! item, and is scrolled into the frame.
+//! item, and is scrolled into the frame. When the menu was opened with the mouse, that item has no focus ring, so the first ↓
+//! only shows the ring on it, unless it is `selected` or the pointer has moved over an item; the next ↓ moves on.
 //!
 //! # Painting
 //! A `selected` item has a `selection` background and a 2 dp left bar like a list; disabled items are drawn dimmed. A
