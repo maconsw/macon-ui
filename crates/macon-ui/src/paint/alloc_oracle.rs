@@ -216,8 +216,7 @@ fn legacy_paint_into<Msg>(
 
     if let Some((owner, ring)) = ring {
         painter.set_owner(owner, PaintPart::Ring);
-        painter.set_clip(ring.clip);
-        painter.rect(ring.rect);
+        ring.paint(painter);
     }
     runtime
         .canvas_life()

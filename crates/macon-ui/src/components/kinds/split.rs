@@ -41,8 +41,8 @@ pub(crate) struct PaneFact {
 /// Experimental: One pane of a [`SplitPane`]: content, size along the axis and minimum size.
 ///
 /// The content always fills the pane: its `width`, `height`, `min_size`, `max_size` have no effect, and overflow is
-/// clipped to the pane. The focus ring of a widget flush with the pane edge is clipped at that edge too, so leave
-/// padding of at least `controls.focus_ring_width` (2 dp) around focusable content. If the app adds or removes panes,
+/// clipped to the pane. The focus ring of a widget flush with the pane edge is drawn inside that edge, over the widget;
+/// a padding of at least `controls.focus_ring_width` (2 dp) keeps it off the widget. If the app adds or removes panes,
 /// set [`Element::with_key`] on the content so it keeps its state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pane<Msg> {

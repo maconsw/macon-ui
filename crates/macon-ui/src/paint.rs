@@ -3,7 +3,9 @@
 //! # Paint order
 //! A `background` rectangle covers the root, then a pre-order traversal (parent before child, in the same order as
 //! [`resolve_ids`](crate::runtime::resolve_ids) and [`LayoutTree`]); the focus ring is painted **last** so siblings
-//! do not paint over it. The paint function of each widget kind is in `crate::widgets` (`panel`, `label`, `button`,
+//! do not paint over it. The ring lies just outside the widget; at an edge of a scroll area or pane that leaves no room
+//! for it, that side is drawn inside the edge instead, clear of the scrollbar, without any change of layout. A side of the
+//! widget that is itself scrolled out of view stays open. The paint function of each widget kind is in `crate::widgets` (`panel`, `label`, `button`,
 //! `scroll`); the paint command collector and shared helpers are in `crate::painter`.
 //!
 //! The `ScrollView` scrollbar (U7) is painted right after all its descendants (over the content, under the focus
@@ -40,9 +42,10 @@
 
 use std::cell::RefCell;
 
-use crate::components::{Element, ElementKind, SurfaceRole};
+use crate::components::kinds::split::SplitAxis;
+use crate::components::{Element, ElementKind, SurfaceRole, Tone};
 use crate::engine::display_list::{DisplayList, RectPrimitive};
-use crate::engine::geometry::{Color, Rect};
+use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutNode, LayoutTree, TextMeasure, effective_padding};
@@ -503,8 +506,7 @@ fn paint_into<'p, Msg>(
 
     if let Some((owner, ring)) = ring {
         painter.set_owner(owner, PaintPart::Ring);
-        painter.set_clip(ring.clip);
-        painter.rect(ring.rect);
+        ring.paint(&mut painter);
     }
     if let Some(tip) = input.tooltip
         && let Some(owner) = nodes.iter().position(|node| node.id == tip.owner)
@@ -539,7 +541,19 @@ struct Scrollbar {
 /// Vòng focus đã dựng, chờ vẽ sau cùng.
 struct FocusRing {
     rect: RectPrimitive,
+    /// Vạch tương phản sát mép trong của vòng, khi vòng lùi vào trên nền cùng màu với nó.
+    contrast: Option<RectPrimitive>,
     clip: Option<Rect>,
+}
+
+impl FocusRing {
+    fn paint(self, painter: &mut Painter<'_>) {
+        painter.set_clip(self.clip);
+        painter.rect(self.rect);
+        if let Some(line) = self.contrast {
+            painter.rect(line);
+        }
+    }
 }
 
 /// Vòng focus của nút thứ `at` (`ctx`, phần tử `element`) trong khung này, `None` nếu nó không vẽ vòng: chỗ **duy nhất** quyết
@@ -574,7 +588,90 @@ fn ring_of<Msg>(
             list_ring(painter, layout, node, runtime)
         }
         ElementKind::RadioGroup(spec) => radio_ring(painter, nodes, (at, element), spec.current()),
-        _ => focus_ring(painter, ctx, element, parent_clip(nodes, node)),
+        _ => focus_ring(painter, ctx, element, Room::of(nodes, node)),
+    }
+}
+
+/// Chỗ mà vòng focus của một nút được phép chiếm.
+struct Room {
+    /// Vùng clip của tổ tiên.
+    clip: Option<Rect>,
+    /// Mép trái của dải thanh cuộn dọc, mép trên của dải thanh cuộn ngang, của những tổ tiên có con trượt (nhỏ nhất nếu nhiều).
+    bars: (Option<f32>, Option<f32>),
+    /// Như `bars`, của chính nút.
+    own_bars: (Option<f32>, Option<f32>),
+}
+
+impl Room {
+    fn of(nodes: &[LayoutNode], node: &LayoutNode) -> Self {
+        let mut bars = (None, None);
+        let ancestors = std::iter::successors(node.parent, |&at| nodes.get(at)?.parent);
+        for ancestor in ancestors.filter_map(|at| nodes.get(at)) {
+            let (right, bottom) = scrollbar_edges(ancestor);
+            bars = (least(bars.0, right), least(bars.1, bottom));
+        }
+        Self {
+            clip: parent_clip(nodes, node),
+            bars,
+            own_bars: scrollbar_edges(node),
+        }
+    }
+
+    /// Hộp vòng `ring` của nút có rect `own`, sau khi lùi vào ở những cạnh thiếu chỗ (#151); `true` nếu có cạnh nào lùi.
+    ///
+    /// Một cạnh lùi về mép clip khi vòng vượt mép đó mà cạnh của chính nút thì chưa (sát mép vẫn là chưa): vòng luôn trọn
+    /// vẹn quanh phần thấy được. Cạnh của nút đã cuộn khuất thì để nguyên và bị clip cắt: chỗ hở cho biết nút còn phần nữa.
+    /// Vòng cũng dừng trước dải thanh cuộn của tổ tiên, và trước dải của chính nút khi cạnh đó đã phải lùi.
+    fn fit(&self, own: Rect, ring: Rect, scale: f32) -> (Rect, bool) {
+        let tolerance = 0.5 / scale;
+        let [left, top, right, bottom] = edges(ring);
+        let mut fitted = [left, top, right, bottom];
+        if let Some(clip) = self.clip {
+            let (own, clip) = (edges(own), edges(clip));
+            for side in 0..2 {
+                if fitted[side] < clip[side] && own[side] >= clip[side] - tolerance {
+                    fitted[side] = clip[side];
+                }
+            }
+            for (side, bar) in [(2, self.own_bars.0), (3, self.own_bars.1)] {
+                if fitted[side] > clip[side] && own[side] <= clip[side] + tolerance {
+                    fitted[side] = bar.unwrap_or(clip[side]).min(clip[side]);
+                }
+            }
+        }
+        for (side, bar) in [(2, self.bars.0), (3, self.bars.1)] {
+            fitted[side] = bar.map_or(fitted[side], |bar| fitted[side].min(bar));
+        }
+        let [x1, y1, x2, y2] = fitted;
+        let size = Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0));
+        (
+            Rect::new(Point::new(x1, y1), size),
+            fitted != [left, top, right, bottom],
+        )
+    }
+}
+
+/// Bốn mép của `r`: trái, trên, phải, dưới.
+fn edges(r: Rect) -> [f32; 4] {
+    let (x, y) = (r.origin.x, r.origin.y);
+    [x, y, x + r.size.width, y + r.size.height]
+}
+
+fn least(a: Option<f32>, b: Option<f32>) -> Option<f32> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Mép trong của dải thanh cuộn mà `node` đang vẽ: (dải dọc bên phải, dải ngang bên dưới).
+fn scrollbar_edges(node: &LayoutNode) -> (Option<f32>, Option<f32>) {
+    match node.scroll {
+        Some(scroll) if scroll.thumb.is_some() => match scroll.axis {
+            SplitAxis::Column => (Some(scroll.track.origin.x), None),
+            SplitAxis::Row => (None, Some(scroll.track.origin.y)),
+        },
+        _ => (None, None),
     }
 }
 
@@ -586,19 +683,24 @@ fn parent_clip(nodes: &[LayoutNode], node: &LayoutNode) -> Option<Rect> {
         .and_then(|parent| parent.clip)
 }
 
-/// Vòng focus của widget: viền `focus_ring_width` màu `focus_ring` nằm ngoài rect (nới đúng bằng độ dày),
-/// bo góc cộng thêm độ dày, cắt theo `clip` (vùng clip của tổ tiên). `None` nếu vòng nằm hoàn toàn ngoài
-/// `clip`.
+/// Vòng focus của widget: viền `focus_ring_width` màu `focus_ring` nằm ngoài rect (nới đúng bằng độ dày), bo góc cộng thêm
+/// độ dày, cắt theo vùng clip của tổ tiên. Cạnh thiếu chỗ thì lùi vào ([`Room::fit`]); khi đó góc bo theo chính widget, và trên
+/// nền `primary` (cùng màu với vòng trong theme có sẵn) có thêm vạch tương phản. `None` nếu widget không có phần nào thấy được.
 fn focus_ring<Msg>(
     painter: &Painter<'_>,
     ctx: &NodeCtx<'_>,
     element: &Element<Msg>,
-    clip: Option<Rect>,
+    room: Room,
 ) -> Option<FocusRing> {
     let theme = painter.theme;
+    let own = ctx.node.rect;
+    if !has_area(own) || room.clip.is_some_and(|clip| !overlaps(own, clip)) {
+        return None;
+    }
     let width = focus_ring_width(theme);
-    let rect = focus_ring_box(ctx.node.rect, theme, painter.scale);
-    if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
+    let whole = focus_ring_box(own, theme, painter.scale);
+    let (rect, pulled) = room.fit(own, whole, painter.scale);
+    if !has_area(rect) {
         return None;
     }
     let default_radius = match element.kind() {
@@ -631,12 +733,33 @@ fn focus_ring<Msg>(
         | ElementKind::ProgressBar(_)
         | ElementKind::Image(_) => 0.0,
     };
-    let radius = corner_radius(ctx.style, default_radius) + width;
+    let own_radius = corner_radius(ctx.style, default_radius);
+    let radius = if pulled {
+        own_radius
+    } else {
+        own_radius + width
+    };
+    let clear = Color::new(0.0, 0.0, 0.0, 0.0);
+    let on_primary = ctx.style.surface == SurfaceRole::Primary
+        || matches!(element.kind(), ElementKind::Button { .. }) && ctx.style.tone == Tone::Primary;
+    let inside = Rect::new(
+        Point::new(rect.origin.x + width, rect.origin.y + width),
+        Size::new(
+            rect.size.width - 2.0 * width,
+            rect.size.height - 2.0 * width,
+        ),
+    );
+    let contrast = (pulled && on_primary && has_area(inside)).then(|| {
+        RectPrimitive::new(inside, clear)
+            .rounded((radius - width).max(0.0))
+            .bordered(theme.controls.outline_width, theme.colors.on_primary)
+    });
     Some(FocusRing {
-        rect: RectPrimitive::new(rect, Color::new(0.0, 0.0, 0.0, 0.0))
+        rect: RectPrimitive::new(rect, clear)
             .rounded(radius)
             .bordered(width, theme.colors.focus_ring),
-        clip,
+        contrast,
+        clip: room.clip,
     })
 }
 
@@ -661,7 +784,7 @@ fn radio_ring<Msg>(
         pressed: false,
         backdrop: SurfaceRole::None,
     };
-    focus_ring(painter, &ctx, option, parent_clip(nodes, node))
+    focus_ring(painter, &ctx, option, Room::of(nodes, node))
 }
 
 /// Vòng focus của danh sách: viền `focus_ring_width` màu `focus_ring` **bên trong** hàng hoạt động
@@ -682,6 +805,7 @@ fn list_ring(
     Some(FocusRing {
         rect: RectPrimitive::new(rect, Color::new(0.0, 0.0, 0.0, 0.0))
             .bordered(focus_ring_width(theme), theme.colors.focus_ring),
+        contrast: None,
         clip,
     })
 }
