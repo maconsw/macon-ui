@@ -47,7 +47,7 @@ use crate::engine::platform::{
     self, App, Context, PlatformEvent, SystemTheme, WindowCommand, WindowConfig,
 };
 use crate::engine::scheduler::{Proxy, TimerId};
-use crate::engine::text::TextStyle;
+use crate::engine::text::{FontFamily, FontId, TextStyle};
 use crate::id::{Key as WidgetKey, WidgetId};
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
 use crate::layouts::rich::LayoutText;
@@ -139,6 +139,79 @@ impl UiCx<'_> {
     /// does not change `Theme` by itself. Linux, Android and iOS are always `None` (engine).
     pub fn system_theme(&self) -> Option<SystemTheme> {
         self.host.system_theme()
+    }
+
+    /// Experimental: Loads a font file (TTF, OTF, TTC) that the app ships, and returns its id. It can be used at once, on
+    /// every later frame until the app ends; there is no way to unload it. Marks that `view` must be rebuilt and requests
+    /// a frame, since other text may change too.
+    ///
+    /// Load fonts at the first `Resized` in [`Ui::on_platform_event`], before the first frame, and put the id in the
+    /// theme: [`Typography::family`](crate::themes::Typography::family) for the text of the UI,
+    /// [`Typography::mono`](crate::themes::Typography::mono) for monospace text. A file holds one face: load the bold and
+    /// italic files of the family as well, and the engine picks the face from the family name, weight and slant.
+    ///
+    /// `Error::Font` when the data holds no usable face, `Error::Budget` over the engine's limit on fonts. The theme is
+    /// then unchanged, so the app keeps its text.
+    ///
+    /// ```no_run
+    /// use macon_ui::app::UiCx;
+    /// use macon_ui::components::Element;
+    /// use macon_ui::engine::platform::PlatformEvent;
+    /// use macon_ui::engine::text::FontFamily;
+    /// use macon_ui::runtime::{EventFlow, Ui};
+    /// use macon_ui::themes::Theme;
+    ///
+    /// struct App {
+    ///     theme: Theme,
+    ///     fonts_loaded: bool,
+    /// }
+    ///
+    /// impl Ui for App {
+    ///     type Msg = ();
+    ///     fn update(&mut self, _msg: ()) {}
+    ///     fn view(&self) -> Element<()> {
+    ///         Element::label("Hello")
+    ///     }
+    ///     fn theme(&self) -> Theme {
+    ///         self.theme
+    ///     }
+    ///     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+    ///         if matches!(event, PlatformEvent::Resized { .. }) && !self.fonts_loaded {
+    ///             self.fonts_loaded = true;
+    ///             match std::fs::read("assets/MyFont-Regular.ttf").map(|data| cx.load_font(data)) {
+    ///                 Ok(Ok(font)) => self.theme.typography.family = FontFamily::Font(font),
+    ///                 Ok(Err(error)) => eprintln!("font: {error}"),
+    ///                 Err(error) => eprintln!("font file: {error}"),
+    ///             }
+    ///             // A font of the operating system, when the machine has it.
+    ///             if let Some(font) = cx.system_font("Cascadia Mono") {
+    ///                 self.theme.typography.mono = FontFamily::Font(font);
+    ///             }
+    ///         }
+    ///         EventFlow::Continue
+    ///     }
+    /// }
+    /// ```
+    pub fn load_font(&mut self, font_data: Vec<u8>) -> Result<FontId, Error> {
+        let font = self.host.load_font(font_data)?;
+        self.request_redraw();
+        Ok(font)
+    }
+
+    /// Experimental: Finds a font of the operating system by its exact family name, for example `"Consolas"`; `None` when
+    /// the machine does not have it. Fonts loaded with [`UiCx::load_font`] are not searched. Changes no text by itself, so
+    /// it requests no frame. See the example at [`UiCx::load_font`].
+    pub fn system_font(&mut self, family_name: &str) -> Option<FontId> {
+        self.host.system_font(family_name)
+    }
+
+    /// Experimental: Makes `font` the generic family `family` (`SansSerif`, `Serif` or `Monospace`): all text of that
+    /// family changes, including text that does not follow the theme, such as that of a canvas. Marks that `view` must be
+    /// rebuilt and requests a frame. `Error::Font` when `family` is not generic or `font` is unknown.
+    pub fn set_generic(&mut self, family: FontFamily, font: FontId) -> Result<(), Error> {
+        self.host.set_generic(family, font)?;
+        self.request_redraw();
+        Ok(())
     }
 
     /// Experimental: Creates a texture from `image`; the app keeps the handle and destroys it itself with
