@@ -674,6 +674,31 @@ impl<Msg> Element<Msg> {
         self
     }
 
+    /// Experimental: Cuts the children at the edge of this element, following its rounded corners
+    /// ([`radius`](Self::radius), or the default of its kind) and staying inside its border; default `false`. Use it for a
+    /// card with a picture or a colored header that reaches its edge.
+    ///
+    /// - What is cut cannot be clicked either, but the corners count as square for the pointer.
+    /// - Scroll areas always cut their children, at a square edge; with `true` that edge follows their radius.
+    /// - Children may still draw a focus ring over a rounded corner, so that the ring stays whole.
+    /// - The engine follows at most four rounded cuts inside each other, those of a canvas included. Beyond that the
+    ///   outermost ones cut a square edge.
+    /// - A color of the element can show as a thin line, up to one pixel wide, along a rounded edge that a child covers.
+    /// - Modals, popups and elements without children ignore it. An image follows its own radius without this.
+    ///
+    /// ```
+    /// use macon_ui::components::Element;
+    /// use macon_ui::layouts::Insets;
+    /// let banner: Element<()> = Element::label("Banner");
+    /// let card = Element::panel(vec![banner]).padding(Insets::ZERO).radius(12.0).clip_children(true);
+    /// assert!(card.layout_props().clip_children);
+    /// ```
+    #[must_use]
+    pub fn clip_children(mut self, yes: bool) -> Self {
+        self.layout.clip_children = yes;
+        self
+    }
+
     /// Experimental: Message for when a scroll area reaches or leaves its end, whether or not it
     /// [follows the end](Self::follow_end). `f` receives `true` at the end (also when everything fits), `false` when there
     /// is more to see after the visible part.

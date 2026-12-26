@@ -1469,6 +1469,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         align: old_align,
         justify: old_justify,
         follow_end: old_follow,
+        clip_children: old_clip,
     } = old;
     let LayoutProps {
         width: new_width,
@@ -1480,6 +1481,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         align: new_align,
         justify: new_justify,
         follow_end: new_follow,
+        clip_children: new_clip,
     } = new;
     if old_width != new_width
         || old_height != new_height
@@ -1489,6 +1491,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         || old_gap != new_gap
         || old_align != new_align
         || old_justify != new_justify
+        || old_clip != new_clip
         || old_follow != new_follow
     {
         Invalidation::LAYOUT
@@ -2437,7 +2440,7 @@ mod tests {
         ]
     }
 
-    fn layout_fields(layout: &LayoutProps) -> [&'static str; 9] {
+    fn layout_fields(layout: &LayoutProps) -> [&'static str; 10] {
         let LayoutProps {
             width: _,
             height: _,
@@ -2448,6 +2451,7 @@ mod tests {
             align: _,
             justify: _,
             follow_end: _,
+            clip_children: _,
         } = layout;
         [
             "layout.width",
@@ -2459,6 +2463,7 @@ mod tests {
             "layout.align",
             "layout.justify",
             "layout.follow_end",
+            "layout.clip_children",
         ]
     }
 
@@ -3247,6 +3252,12 @@ mod tests {
                 "layout.justify",
                 base(),
                 base().justify(Justify::End),
+                LAYOUT,
+            ),
+            row(
+                "layout.clip_children",
+                base(),
+                base().clip_children(true),
                 LAYOUT,
             ),
             row(

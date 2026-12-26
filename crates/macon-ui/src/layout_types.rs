@@ -166,6 +166,9 @@ pub struct LayoutProps {
     /// Scroll areas only: stay at the end while the content grows (see
     /// [`Element::follow_end`](crate::components::Element::follow_end)).
     pub follow_end: bool,
+    /// Cuts the children at the edge of the element (see
+    /// [`Element::clip_children`](crate::components::Element::clip_children)).
+    pub clip_children: bool,
 }
 
 impl Default for LayoutProps {
@@ -180,6 +183,7 @@ impl Default for LayoutProps {
             align: Align::Start,
             justify: Justify::Start,
             follow_end: false,
+            clip_children: false,
         }
     }
 }

@@ -269,7 +269,8 @@ pub struct LayoutNode {
     pub(crate) wrap_width: Option<f32>,
     /// Visible region after clipping by scrolling/clipping ancestors; `None` means not clipped.
     pub clip: Option<Rect>,
-    /// This node itself clips its children to its `rect` (`ScrollView`, panes of `split_pane` and `dock`, tab bar):
+    /// This node itself clips its children to its `rect` (`ScrollView`, `Element::clip_children`, panes of `split_pane`
+    /// and `dock`, tab bar):
     /// `clip` cannot tell which ancestor clipped.
     pub(crate) clips: bool,
     /// Intrinsic size plus effective padding, before applying `Length`/`min`/`max`: the text box (unwrapped) of a
@@ -1482,7 +1483,7 @@ pub(crate) fn layout_resolved<Msg>(
                 shrinkable: k.shrinkable,
                 pad,
                 floor: sane(floor),
-                clips: k.clips,
+                clips: k.clips || (props.clip_children && !k.contains),
                 contains: k.contains,
                 scrolls: k.scrolls,
                 lead: sane(k.lead),

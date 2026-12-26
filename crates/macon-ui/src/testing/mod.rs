@@ -164,6 +164,11 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     ClipShape::Rect(r) => {
                         let _ = writeln!(out, "{pad}clip {}", rect(*r));
                     }
+                    ClipShape::RoundedRect {
+                        rect: r, radius, ..
+                    } => {
+                        let _ = writeln!(out, "{pad}clip {} r={}", rect(*r), num(*radius));
+                    }
                     other => {
                         let _ = writeln!(out, "{pad}clip other({other:?})");
                     }
@@ -197,7 +202,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///
 /// Numbers are printed with 2 decimals, colors as `#RRGGBBAA` (a color with a NaN channel prints `nan`), text with
 /// `{:?}`. Each text span prints one more line indented by 2 spaces right below the `text` line:
-/// `span <start>..<end> size=<size or -> color=<color or ->` (UTF-8 byte range). An unknown clip shape (future
+/// `span <start>..<end> size=<size or -> color=<color or ->` (UTF-8 byte range). A rounded clip ends with
+/// ` r=<radius>`. An unknown clip shape (future
 /// variant) prints `clip other(<Debug>)`, an unknown primitive `other`:
 ///
 /// Weight and slant style are printed only when not default, at the end of the line: ` weight=<wght>` then

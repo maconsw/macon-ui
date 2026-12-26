@@ -23,9 +23,13 @@
 //! following the element tree. Each element already carries its visible region intersected with every ancestor
 //! ([`LayoutNode::clip`]); consecutive commands with the same region form one `ClipGroup` **at the top level**, and
 //! when the region changes a new group is opened to keep the paint order. So the clip groups **built by paint** are
-//! always at the top level (never nested). The only exception is the content of a `Canvas`: it lives in its own
+//! always at the top level (never nested). One exception is the content of a `Canvas`: it lives in its own
 //! `ClipGroup` (clipped to the canvas rect intersected with the ancestor clips, also at the top level), and the app's
 //! painter list may carry further nested `ClipGroup`s; a total depth beyond the engine's limit is [`PaintError::Clip`].
+//!
+//! Rounded corners ([`Element::clip_children`], and an image with a radius) are the other exception: the group of a run
+//! then lies inside one rounded `ClipGroup` for each rounded ancestor, up to the engine's limit
+//! (`MAX_ROUNDED_CLIP_DEPTH`). The focus ring and the tooltip are never cut by a rounded corner.
 //!
 //! # Text color
 //! Text by default takes the "on" color (`on_background`, `on_surface`, `on_primary`) of the background of the
@@ -320,6 +324,7 @@ fn paint_into<'p, Msg>(
     stack.push(Level {
         children: std::slice::from_ref(root).iter(),
         backdrop: SurfaceRole::Background,
+        round: None,
         scrollbar: None,
         preview: None,
     });
@@ -330,6 +335,7 @@ fn paint_into<'p, Msg>(
     let mut index = 0usize;
     while let Some(level) = stack.last_mut() {
         let backdrop = level.backdrop;
+        painter.set_round(level.round);
         let Some(element) = level.children.next() else {
             let done = stack.pop();
             if let Some((node, preview)) = done.as_ref().and_then(|level| level.preview) {
@@ -354,6 +360,7 @@ fn paint_into<'p, Msg>(
         let i = index;
         index += 1;
         let mut child_backdrop = backdrop;
+        let mut child_round = painter.round();
         let mut scrollbar: Option<Scrollbar> = None;
         let mut preview: Option<(usize, Rect)> = None;
         if let Some(node) = nodes.get(i)
@@ -487,6 +494,11 @@ fn paint_into<'p, Msg>(
             if let Some(surface) = painted {
                 child_backdrop = surface;
             }
+            if element.layout_props().clip_children && node.clips && !element.children().is_empty()
+            {
+                let default = default_radius(element.kind(), input.theme);
+                child_round = painter.add_round(&ctx, corner_radius(ctx.style, default));
+            }
             preview = state.and_then(|s| s.drop_preview).map(|rect| (i, rect));
             if node.scroll.is_some_and(|scroll| scroll.thumb.is_some()) {
                 scrollbar = Some(Scrollbar {
@@ -503,6 +515,7 @@ fn paint_into<'p, Msg>(
             stack.push(Level {
                 children: element.children().iter(),
                 backdrop: child_backdrop,
+                round: child_round,
                 scrollbar,
                 preview,
             });
@@ -511,6 +524,8 @@ fn paint_into<'p, Msg>(
         }
     }
 
+    // Vòng focus và chú thích không bị góc bo nào cắt.
+    painter.set_round(None);
     if let Some((owner, ring)) = ring {
         painter.set_owner(owner, PaintPart::Ring);
         ring.paint(&mut painter);
@@ -533,6 +548,8 @@ fn paint_into<'p, Msg>(
 struct Level<'e, Msg> {
     children: std::slice::Iter<'e, Element<Msg>>,
     backdrop: SurfaceRole,
+    /// Vùng cắt bo góc trong cùng của các con và của thanh cuộn (`Painter::round`).
+    round: Option<usize>,
     scrollbar: Option<Scrollbar>,
     /// Hình xem trước của lần kéo tab, khi nút là `dock` (chỉ số nút, vùng): cũng vẽ khi tầng hết con.
     preview: Option<(usize, Rect)>,
@@ -731,7 +748,39 @@ fn focus_ring<Msg>(
     if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
         return None;
     }
-    let default_radius = match element.kind() {
+    let own_radius = corner_radius(ctx.style, default_radius(element.kind(), theme));
+    let radius = if pulled {
+        own_radius
+    } else {
+        own_radius + width
+    };
+    let clear = Color::new(0.0, 0.0, 0.0, 0.0);
+    let on_primary = painter.surface_of(ctx.style) == SurfaceRole::Primary
+        || matches!(element.kind(), ElementKind::Button { .. }) && ctx.style.tone == Tone::Primary;
+    let inside = Rect::new(
+        Point::new(rect.origin.x + width, rect.origin.y + width),
+        Size::new(
+            rect.size.width - 2.0 * width,
+            rect.size.height - 2.0 * width,
+        ),
+    );
+    let contrast = (pulled && on_primary && has_area(inside)).then(|| {
+        RectPrimitive::new(inside, clear)
+            .rounded((radius - width).max(0.0))
+            .bordered(theme.controls.outline_width, theme.colors.on_primary)
+    });
+    Some(FocusRing {
+        rect: RectPrimitive::new(rect, clear)
+            .rounded(radius)
+            .bordered(width, theme.colors.focus_ring),
+        contrast,
+        clip,
+    })
+}
+
+/// Bán kính góc của một loại phần tử khi nó không đặt [`Element::radius`].
+fn default_radius<Msg>(kind: &ElementKind<Msg>, theme: &Theme) -> f32 {
+    match kind {
         ElementKind::Panel => theme.radius.medium,
         ElementKind::Button { .. }
         | ElementKind::TextInput(_)
@@ -761,35 +810,7 @@ fn focus_ring<Msg>(
         | ElementKind::TabBar(_)
         | ElementKind::ProgressBar(_)
         | ElementKind::Image(_) => 0.0,
-    };
-    let own_radius = corner_radius(ctx.style, default_radius);
-    let radius = if pulled {
-        own_radius
-    } else {
-        own_radius + width
-    };
-    let clear = Color::new(0.0, 0.0, 0.0, 0.0);
-    let on_primary = painter.surface_of(ctx.style) == SurfaceRole::Primary
-        || matches!(element.kind(), ElementKind::Button { .. }) && ctx.style.tone == Tone::Primary;
-    let inside = Rect::new(
-        Point::new(rect.origin.x + width, rect.origin.y + width),
-        Size::new(
-            rect.size.width - 2.0 * width,
-            rect.size.height - 2.0 * width,
-        ),
-    );
-    let contrast = (pulled && on_primary && has_area(inside)).then(|| {
-        RectPrimitive::new(inside, clear)
-            .rounded((radius - width).max(0.0))
-            .bordered(theme.controls.outline_width, theme.colors.on_primary)
-    });
-    Some(FocusRing {
-        rect: RectPrimitive::new(rect, clear)
-            .rounded(radius)
-            .bordered(width, theme.colors.focus_ring),
-        contrast,
-        clip,
-    })
+    }
 }
 
 /// Vòng focus của nhóm chọn một `group` (chỉ số node và phần tử): vòng thường, quanh mục thứ `current`.

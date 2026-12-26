@@ -8,8 +8,8 @@ use std::fmt;
 
 use crate::components::{BorderRole, StyleProps, SurfaceRole};
 use crate::engine::display_list::{
-    ClipGroup, ClipShape, DisplayList, ImagePrimitive, PathPrimitive, Primitive, RectPrimitive,
-    TextPrimitive,
+    ClipGroup, ClipShape, DisplayList, ImagePrimitive, MAX_ROUNDED_CLIP_DEPTH, PathPrimitive,
+    Primitive, RectPrimitive, TextPrimitive,
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::graphics::effect::BoxShadow;
@@ -287,16 +287,35 @@ pub(crate) struct PaintEnv<'a> {
     pub(crate) text_generation: u64,
 }
 
+/// Một vùng cắt bo góc và vùng bo góc bao nó (chỉ số trong `Painter::rounds`).
+#[derive(Debug, Clone, Copy)]
+struct Round {
+    rect: Rect,
+    radius: f32,
+    outer: Option<usize>,
+}
+
+/// Nhóm lệnh đang mở của [`Painter`]: vùng clip chữ nhật (có diện tích), vùng cắt bo góc trong cùng, và nội dung.
+struct Run {
+    clip: Option<Rect>,
+    round: Option<usize>,
+    content: DisplayList,
+}
+
 /// Bộ gom lệnh vẽ, ghi thẳng vào danh sách đích: lệnh liên tiếp cùng vùng clip thành một nhóm (xem phần "Clip phẳng" ở
 /// đầu module `paint`).
 pub(crate) struct Painter<'a> {
     pub(crate) theme: &'a Theme,
     pub(crate) scale: f32,
     clip: Option<Rect>,
+    /// Vùng cắt bo góc trong cùng của các lệnh sau (`Element::clip_children`, ảnh có bán kính).
+    round: Option<usize>,
+    /// Mọi vùng cắt bo góc của lượt vẽ; rỗng khi cây không dùng.
+    rounds: Vec<Round>,
     /// Danh sách đích (cấp trên cùng).
     out: DisplayList,
-    /// Nhóm đang mở: vùng clip (`Some`, có diện tích) của lệnh đầu và nội dung.
-    run: Option<(Rect, DisplayList)>,
+    /// Nhóm đang mở.
+    run: Option<Run>,
     /// Lỗi dựng nhóm clip đầu tiên, trả ở `finish`.
     deferred: Option<PaintError>,
     /// Test: nút đang phát lệnh (chỉ số layout) cùng phần của nó.
@@ -319,6 +338,8 @@ impl<'a> Painter<'a> {
             theme,
             scale,
             clip: None,
+            round: None,
+            rounds: Vec::new(),
             out: DisplayList::new(),
             run: None,
             deferred: None,
@@ -355,6 +376,52 @@ impl<'a> Painter<'a> {
     /// Đặt vùng clip cho các lệnh sau.
     pub(crate) fn set_clip(&mut self, clip: Option<Rect>) {
         self.clip = clip;
+    }
+
+    /// Vùng cắt bo góc trong cùng đang áp.
+    pub(crate) fn round(&self) -> Option<usize> {
+        self.round
+    }
+
+    /// Đặt vùng cắt bo góc trong cùng cho các lệnh sau: giá trị của [`Painter::round`] hay [`Painter::add_round`].
+    pub(crate) fn set_round(&mut self, round: Option<usize>) {
+        self.round = round;
+    }
+
+    /// Vùng cắt theo hình của phần tử `ctx` (bán kính `radius`), phía trong viền của nó, nằm trong vùng đang áp. Hình
+    /// vuông không viền, hay không còn diện tích, thì trả vùng đang áp: vùng clip chữ nhật đã đủ.
+    pub(crate) fn add_round(&mut self, ctx: &NodeCtx<'_>, radius: f32) -> Option<usize> {
+        let rect = ctx.node.rect;
+        let border = self
+            .border_of(self.border_role(ctx.style))
+            .map_or(0.0, |(width, _)| non_negative(width));
+        let inner = Rect::new(
+            Point::new(rect.origin.x + border, rect.origin.y + border),
+            Size::new(
+                rect.size.width - 2.0 * border,
+                rect.size.height - 2.0 * border,
+            ),
+        );
+        // Kẹp trước khi trừ viền: bán kính "tròn hẳn" lớn hơn nửa cạnh nhiều lần.
+        let half = rect.size.width.min(rect.size.height) / 2.0;
+        let radius = (radius.min(half) - border).max(0.0);
+        if (radius <= 0.0 && border <= 0.0) || !has_area(inner) {
+            return self.round;
+        }
+        self.rounds.push(Round {
+            rect: inner,
+            radius,
+            outer: self.round,
+        });
+        Some(self.rounds.len() - 1)
+    }
+
+    /// Các vùng cắt bo góc từ `round` ra ngoài, nhiều nhất bằng số nhóm lồng nhau mà engine nhận.
+    fn shapes(&self, round: Option<usize>) -> impl Iterator<Item = ClipShape> {
+        std::iter::successors(round, |&at| self.rounds.get(at)?.outer)
+            .filter_map(|at| self.rounds.get(at))
+            .take(MAX_ROUNDED_CLIP_DEPTH)
+            .map(|round| ClipShape::rounded_rect(round.rect, round.radius))
     }
 
     /// Làm tròn vào pixel vật lý.
@@ -405,10 +472,23 @@ impl<'a> Painter<'a> {
     }
 
     /// Thêm một nhóm clip dựng sẵn (canvas): nhóm đã mang vùng clip của riêng nó nên được đặt ở cấp trên
-    /// cùng, không bọc thêm clip của nút. Nội dung được chuyển vào, không clone.
-    pub(crate) fn clip_group(&mut self, group: ClipGroup) {
+    /// cùng, không bọc thêm clip của nút. Nội dung được chuyển vào, không clone. Trong vùng cắt bo góc thì nhóm được bọc
+    /// thêm các vùng đó, từ trong ra, tới khi chạm giới hạn lồng của engine (nội dung của canvas đã dùng một phần): các
+    /// vùng ngoài còn lại chỉ cắt theo hình chữ nhật.
+    pub(crate) fn clip_group(&mut self, mut group: ClipGroup) {
+        let round = self.round.take();
+        let shapes: Vec<ClipShape> = self.shapes(round).collect();
+        for shape in shapes {
+            let mut content = DisplayList::new();
+            content.push_clip(group.clone());
+            match ClipGroup::new(shape, content) {
+                Ok(wrapped) => group = wrapped,
+                Err(_) => break,
+            }
+        }
         self.set_clip(None);
         self.push(Primitive::Clip(group));
+        self.round = round;
     }
 
     fn push(&mut self, primitive: Primitive) {
@@ -418,26 +498,33 @@ impl<'a> Painter<'a> {
             trace.borrow_mut().push(command);
             TRACED.with(|n| n.set(n.get() + 1));
         }
+        let (clip, round) = (self.clip, self.round);
         if self
             .run
             .as_ref()
-            .is_some_and(|(clip, _)| Some(*clip) != self.clip)
+            .is_some_and(|run| run.clip != clip || run.round != round)
         {
             self.close_run();
         }
-        let target = match self.clip {
-            None => &mut self.out,
-            Some(clip) if clip.size.width > 0.0 && clip.size.height > 0.0 => {
+        let target = match clip {
+            None if round.is_none() => &mut self.out,
+            Some(clip) if !(clip.size.width > 0.0 && clip.size.height > 0.0) => {
+                return; // vùng clip rỗng: mọi thứ trong đó vô hình
+            }
+            _ => {
                 &mut self
                     .run
                     .get_or_insert_with(|| {
                         #[cfg(test)]
                         counts::bump(|c| c.buffers += 1);
-                        (clip, DisplayList::new())
+                        Run {
+                            clip,
+                            round,
+                            content: DisplayList::new(),
+                        }
                     })
-                    .1
+                    .content
             }
-            Some(_) => return, // vùng clip rỗng: mọi thứ trong đó vô hình
         };
         #[cfg(test)]
         self.heap.add(&primitive);
@@ -448,15 +535,41 @@ impl<'a> Painter<'a> {
 
     /// Đóng nhóm đang mở: dựng nhóm clip vào danh sách đích; lỗi đầu tiên được giữ tới `finish`.
     fn close_run(&mut self) {
-        let Some((clip, content)) = self.run.take() else {
+        let Some(run) = self.run.take() else {
             return;
         };
-        match ClipGroup::new(ClipShape::Rect(clip), content) {
-            Ok(group) => {
+        // Từ trong ra: vùng chữ nhật, rồi các vùng bo góc.
+        let shapes = run.clip.map(ClipShape::Rect);
+        let mut group: Result<Option<ClipGroup>, _> = Ok(None);
+        let mut content = Some(run.content);
+        #[cfg(test)]
+        let mut heap = self.heap;
+        for shape in shapes.into_iter().chain(self.shapes(run.round)) {
+            let inner = content.take().unwrap_or_else(|| {
+                let mut list = DisplayList::new();
+                if let Ok(Some(group)) = std::mem::replace(&mut group, Ok(None)) {
+                    list.push_clip(group);
+                }
+                list
+            });
+            group = ClipGroup::new(shape, inner).map(Some);
+            #[cfg(test)]
+            if let Ok(Some(group)) = &group {
+                heap.content(group.content());
+            }
+            if group.is_err() {
+                break;
+            }
+        }
+        match group {
+            Ok(Some(group)) => {
                 #[cfg(test)]
-                self.heap.content(group.content());
+                {
+                    self.heap = heap;
+                }
                 self.out.push_clip(group);
             }
+            Ok(None) => {}
             Err(e) => {
                 self.deferred
                     .get_or_insert_with(|| PaintError::Clip(e.to_string()));
