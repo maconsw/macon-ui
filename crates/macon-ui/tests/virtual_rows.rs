@@ -287,6 +287,8 @@ fn a_canvas_dragged_while_its_row_is_scrolled_away_hears_that_it_lost_the_captur
         state: ButtonState::Pressed,
         position: at,
     });
+    // Kéo ra khỏi canvas: hover mất ngay ở đây, capture còn giữ. Con lăn ở ngoài canvas nên tới danh sách.
+    h.hover(BESIDE);
     let lost = lost_by_wheel(&mut h, 2_000.0);
     let of = |event| lost.iter().filter(|(i, e)| (*i, e) == (1, &event)).count();
     assert_eq!(of(CanvasEvent::CaptureLost), 1, "{lost:?}");
@@ -336,7 +338,10 @@ fn a_list_nested_in_a_row_is_reported_and_the_frame_is_still_shown() {
     };
     assert!(is_nested(&h), "{:?}", h.ui_app().last_error());
     let shown = drawn(&h);
-    assert!(shown.contains("row 29") && shown.contains("Title"), "{shown}");
+    assert!(
+        shown.contains("row 29") && shown.contains("Title"),
+        "{shown}"
+    );
     // Khung dựng lại báo như khung chỉ cuộn.
     h.post([4]);
     assert!(is_nested(&h), "{:?}", h.ui_app().last_error());
