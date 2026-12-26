@@ -393,7 +393,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3074,
+          "line": 3076,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -930,11 +930,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2957,
+          "line": 2959,
           "methods": [
             {
               "class": "production",
-              "line": 2961,
+              "line": 2963,
               "name": "event",
               "vis": ""
             }
@@ -3581,7 +3581,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 25
@@ -5592,7 +5592,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 8
@@ -6979,7 +6979,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 38
@@ -8356,7 +8356,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 40
@@ -10027,7 +10027,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 12
@@ -13137,7 +13137,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 109
@@ -13837,6 +13837,11 @@
             "file": "tests/text_input.rs",
             "match": "import",
             "tests": 55
+          },
+          {
+            "file": "tests/virtual_rows.rs",
+            "match": "import",
+            "tests": 4
           }
         ],
         "unit": 7
@@ -15699,7 +15704,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 0
@@ -16176,7 +16181,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 11
@@ -16379,7 +16384,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 30
@@ -16618,7 +16623,7 @@
           {
             "file": "tests/virtual_rows.rs",
             "match": "import",
-            "tests": 2
+            "tests": 4
           }
         ],
         "unit": 0

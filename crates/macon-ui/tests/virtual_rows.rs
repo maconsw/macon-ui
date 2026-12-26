@@ -1,17 +1,19 @@
 //! Test của widget nằm trong hàng ảo mà **con lăn** vừa dựng hay vừa bỏ (khung chỉ layout lại, không gọi `view`): ô nhập có
-//! chữ và nhận phím ngay.
+//! chữ và nhận phím ngay, canvas được báo mất trạng thái.
 //! Thuần CPU: `FakeHost`, bản đo cố định, sự kiện giả.
 
 use std::sync::Arc;
 
 use macon_ui::components::Element;
+use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::{Point, Size};
-use macon_ui::engine::input::ScrollDelta;
+use macon_ui::engine::input::{ButtonState, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
 use macon_ui::layouts::Length;
 use macon_ui::runtime::Ui;
 use macon_ui::testing::{Harness, dump_display_list};
+use macon_ui::widgets::canvas::{Canvas, CanvasEvent};
 use macon_ui::widgets::table::{Table, TableColumn, TableRow};
 use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
@@ -207,4 +209,83 @@ fn building_rows_keeps_the_text_being_composed_in_another_row() {
     assert!(h.ui_app().frame_stats().row_calls > 0, "có dựng hàng");
     assert_eq!(h.focused(), Some(field));
     assert!(drawn(&h).contains("zq"), "{}", drawn(&h));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Canvas
+// ---------------------------------------------------------------------------------------------
+
+struct Canvases {
+    log: Vec<(usize, CanvasEvent)>,
+}
+
+impl Ui for Canvases {
+    type Msg = (usize, CanvasEvent);
+
+    fn update(&mut self, msg: Self::Msg) {
+        self.log.push(msg);
+    }
+
+    fn view(&self) -> Element<Self::Msg> {
+        scrolled(200, RowHeight::Fixed(ROW), |i| {
+            let canvas = Canvas::new(|_| DisplayList::new()).on_event(move |e| Some((i, e)));
+            Element::canvas(canvas)
+                .width(Length::Fixed(100.0))
+                .height(Length::Fixed(ROW))
+                .with_key("canvas")
+        })
+    }
+}
+
+/// Các thông báo mất trạng thái của khung cuộn đi `dy`, khung chỉ layout lại: `app_mut` cũng đánh dấu dựng lại, nên nhật ký
+/// không được xoá mà chỉ đọc từ chỗ cũ.
+fn lost_by_wheel(h: &mut Harness<Canvases>, dy: f32) -> Vec<(usize, CanvasEvent)> {
+    let (from, views) = (h.app().log.len(), h.view_count());
+    h.send_before_redraw(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: 0.0, y: -dy },
+        position: BESIDE,
+    });
+    assert_eq!(h.app().log.len(), from, "con lăn không tới canvas nào");
+    h.send(PlatformEvent::RedrawRequested);
+    let stats = h.ui_app().frame_stats();
+    assert!(h.view_count() <= views + 1, "{stats:?}");
+
+    let lost = |e: &CanvasEvent| {
+        matches!(
+            e,
+            CanvasEvent::CaptureLost | CanvasEvent::PointerLeft | CanvasEvent::FocusLost
+        )
+    };
+    let log = h.app().log[from..].iter();
+    log.filter(|(_, e)| lost(e)).cloned().collect()
+}
+
+#[test]
+fn a_focused_canvas_whose_row_is_scrolled_away_hears_that_it_lost_the_focus() {
+    let mut h = Harness::new(Canvases { log: Vec::new() }, VIEWPORT);
+    let canvas = in_row(&h, 1, "canvas").expect("canvas");
+    h.click(&canvas);
+    assert_eq!(h.focused(), Some(canvas.clone()));
+    h.hover(BESIDE);
+    let lost = lost_by_wheel(&mut h, 2_000.0);
+    assert_eq!(h.rect_of(&canvas), None, "hàng đã bị bỏ");
+    assert_eq!(lost, [(1, CanvasEvent::FocusLost)]);
+    // Hàng trở lại là canvas mới: không nghe lại lần mất cũ.
+    assert_eq!(lost_by_wheel(&mut h, -2_000.0), []);
+}
+
+#[test]
+fn a_canvas_dragged_while_its_row_is_scrolled_away_hears_that_it_lost_the_capture() {
+    let mut h = Harness::new(Canvases { log: Vec::new() }, VIEWPORT);
+    let at = Point::new(20.0, ROW + 10.0);
+    h.hover(at);
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Pressed,
+        position: at,
+    });
+    let lost = lost_by_wheel(&mut h, 2_000.0);
+    let of = |event| lost.iter().filter(|(i, e)| (*i, e) == (1, &event)).count();
+    assert_eq!(of(CanvasEvent::CaptureLost), 1, "{lost:?}");
+    assert_eq!(of(CanvasEvent::FocusLost), 1, "{lost:?}");
 }

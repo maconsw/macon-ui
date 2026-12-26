@@ -11,3 +11,11 @@ State soạn thảo của ô chỉ được tạo ở `dispatch::sync_text_value
 
 Nay `relayout` gọi `dispatch::init_text_values` khi khung có dựng hàng. Hàm chỉ đụng tới ô chưa có state, nên chữ IME đang soạn ở hàng
 khác còn nguyên. Khung cuộn không dựng hàng nào thì không tốn thêm gì.
+
+## 2. Canvas trong hàng bị cuộn đi không được báo
+
+`CanvasLife::retire` xếp `CaptureLost`, `PointerLeft`, `FocusLost` cho đời vừa kết thúc, và `dispatch::next_transition` tìm bộ nhận của
+nó trong chỉ mục của khung trước (`UiApp::retired`). `relayout` ghi đè chỉ mục mà không giữ bản cũ, nên thông báo bị bỏ.
+
+Nay `relayout` giữ chỉ mục cũ như `rebuild` khi khung có dựng hàng. Khung không dựng hàng thì không đời nào kết thúc, và `retired` để
+nguyên.
