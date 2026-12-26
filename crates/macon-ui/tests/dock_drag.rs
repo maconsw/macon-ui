@@ -842,6 +842,28 @@ fn focus_stays_when_the_group_remains_or_the_app_refuses() {
     assert_eq!(h.focused(), None);
 }
 
+/// Phím dời tab của `Dock` là phím mà thanh tab dùng, nên vòng focus hiện lại sau cú nhấp, kể cả khi tab đã ở đầu mút.
+#[test]
+fn a_key_that_moves_a_tab_shows_the_focus_ring_after_a_click() {
+    let mut h = start();
+    let ring = h.app().theme().colors.focus_ring;
+    let rings = |h: &Harness<App>| {
+        let list = h.presented().expect("đã present");
+        list.iter()
+            .filter(|p| {
+                matches!(p, Primitive::Rect(r) if r.border.as_ref().is_some_and(|b| b.color == ring))
+            })
+            .count()
+    };
+    let tab = tab_point(&mut h, "a");
+    h.click_at(tab);
+    assert_eq!(h.focused(), Some(bar_id(&h, "a")));
+    assert_eq!(rings(&h), 0);
+    h.press("Ctrl+Shift+ArrowLeft");
+    assert_eq!(h.focused(), Some(bar_id(&h, "a")));
+    assert_eq!(rings(&h), 1);
+}
+
 /// Golden của cả khung khi đang giữ tab `b` trên `to` (chưa nhả).
 fn golden_preview(name: &str, to: impl Fn(&Harness<App>) -> Point) {
     let mut h = start();

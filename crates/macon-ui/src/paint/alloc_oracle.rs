@@ -40,8 +40,8 @@ use crate::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 // O1: bản chép của `main` (48725cb `paint.rs:213-392`, `painter.rs:240-250`, `:323-344`)
 // ---------------------------------------------------------------------------------------------
 
-/// Bản chép `paint_into` của `main`; khác hai chỗ: nhận `&mut Painter` để vết còn đọc được khi duyệt lỗi, và đưa bản đo
-/// danh nghĩa cho canvas.
+/// Bản chép `paint_into` của `main`; khác ba chỗ: nhận `&mut Painter` để vết còn đọc được khi duyệt lỗi, đưa bản đo
+/// danh nghĩa cho canvas, và gọi chung `ring_of` (oracle xét cách duyệt và gom lệnh, không xét luật của vòng focus).
 fn legacy_paint_into<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
@@ -204,19 +204,8 @@ fn legacy_paint_into<Msg>(
                     disabled: ctx.style.disabled,
                 });
             }
-            if input.window_focused && input.focused == Some(&node.id) && !ctx.style.disabled {
-                let found = match element.kind() {
-                    ElementKind::List | ElementKind::VirtualList(_) => {
-                        list_ring(painter, layout, node, runtime)
-                    }
-                    ElementKind::RadioGroup(spec) => {
-                        radio_ring(painter, nodes, (i, element), spec.current())
-                    }
-                    _ => focus_ring(painter, &ctx, element, parent_clip(nodes, node)),
-                };
-                if let Some(found) = found {
-                    ring = Some((i, found));
-                }
+            if let Some(found) = ring_of(painter, layout, runtime, input, &ctx, (i, element)) {
+                ring = Some((i, found));
             }
         }
         stack.extend(scrollbar);

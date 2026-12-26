@@ -221,6 +221,10 @@ impl UiCx<'_> {
     /// is in the current frame's tree, is focusable and is within the focus scope; then `WidgetState::focused`
     /// and [`UiRuntime::focused`] change immediately.
     ///
+    /// The focus ring follows the last input of the user: it is drawn after a key press, and not after a mouse click or a
+    /// touch (text inputs always show it; see [`Element::focusable`](crate::components::Element::focusable)). Before any
+    /// input it is drawn.
+    ///
     /// A widget scrolled out of a `ScrollView`'s viewport is still focusable and is scrolled into view, even if it
     /// already holds focus (`focus_next` and `focus_prev` do the same).
     ///
@@ -1729,6 +1733,7 @@ where
         {
             return;
         }
+        dispatch::note_input_method(&mut env!(self, host), &event);
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {
@@ -2728,6 +2733,7 @@ where
     ) -> PaintInput<'a> {
         PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
+            .with_focus_visible(self.runtime.focus_visible())
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
             .with_text_frames(text_frames)

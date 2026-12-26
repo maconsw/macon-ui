@@ -78,6 +78,10 @@ pub struct PaintInput<'a> {
     pub focused: Option<&'a WidgetId>,
     /// Whether the window has focus (when not, the focus ring is painted fainter or hidden).
     pub window_focused: bool,
+    /// Whether the focused widget shows its focus ring (default `true`). `UiApp` sets it to `false` when the focus came
+    /// from a mouse or a touch; text inputs and
+    /// [`ControlTokens::focus_ring_always`](crate::themes::ControlTokens::focus_ring_always) ignore it.
+    pub focus_visible: bool,
     /// Text generation (row K6 of ADR 0017 QĐ-6.1): an **opaque** value, only to be compared equal/different with
     /// the previous frame's. A change means the engine's fonts or generic families changed, so text measurement,
     /// layout and painting results may have changed. `UiApp` fills it in (once per event, from
@@ -106,6 +110,7 @@ impl<'a> PaintInput<'a> {
             scale_factor,
             focused: None,
             window_focused: true,
+            focus_visible: true,
             text_generation: 0,
             text_frames: None,
             row_texts: None,
@@ -164,6 +169,13 @@ impl<'a> PaintInput<'a> {
     #[must_use]
     pub fn with_window_focused(mut self, window_focused: bool) -> Self {
         self.window_focused = window_focused;
+        self
+    }
+
+    /// Experimental: Set whether the focused widget shows its focus ring (see [`PaintInput::focus_visible`]).
+    #[must_use]
+    pub fn with_focus_visible(mut self, focus_visible: bool) -> Self {
+        self.focus_visible = focus_visible;
         self
     }
 
@@ -473,20 +485,8 @@ fn paint_into<'p, Msg>(
                     disabled: ctx.style.disabled,
                 });
             }
-            if input.window_focused && input.focused == Some(&node.id) && !ctx.style.disabled {
-                // Danh sách: vòng focus quanh **hàng hoạt động** (`list::active_row`), không quanh cả danh sách.
-                let found = match element.kind() {
-                    ElementKind::List | ElementKind::VirtualList(_) => {
-                        list_ring(&painter, layout, node, runtime)
-                    }
-                    ElementKind::RadioGroup(spec) => {
-                        radio_ring(&painter, nodes, (i, element), spec.current())
-                    }
-                    _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
-                };
-                if let Some(found) = found {
-                    ring = Some((i, found));
-                }
+            if let Some(found) = ring_of(&painter, layout, runtime, input, &ctx, (i, element)) {
+                ring = Some((i, found));
             }
         }
         if !element.children().is_empty() || scrollbar.is_some() {
@@ -540,6 +540,42 @@ struct Scrollbar {
 struct FocusRing {
     rect: RectPrimitive,
     clip: Option<Rect>,
+}
+
+/// Vòng focus của nút thứ `at` (`ctx`, phần tử `element`) trong khung này, `None` nếu nó không vẽ vòng: chỗ **duy nhất** quyết
+/// định có vòng hay không. Vòng chỉ có ở widget đang focus, không vô hiệu, trong cửa sổ đang focus, khi theme không tắt nó (độ dày
+/// 0), và khi focus đến từ bàn phím (`PaintInput::focus_visible`) hay theme bảo luôn vẽ. Ô nhập văn bản luôn vẽ: con trỏ nhấp
+/// nháy và viền ô không đổi khi focus, nên không có vòng thì có lúc không biết chữ sẽ vào ô nào.
+fn ring_of<Msg>(
+    painter: &Painter<'_>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+    ctx: &NodeCtx<'_>,
+    (at, element): (usize, &Element<Msg>),
+) -> Option<FocusRing> {
+    let node = ctx.node;
+    if !input.window_focused || input.focused != Some(&node.id) || ctx.style.disabled {
+        return None;
+    }
+    let shown = input.focus_visible
+        || input.theme.controls.focus_ring_always
+        || matches!(
+            element.kind(),
+            ElementKind::TextInput(_) | ElementKind::TextArea(_)
+        );
+    if !shown || focus_ring_width(input.theme) <= 0.0 {
+        return None;
+    }
+    let nodes = layout.nodes();
+    match element.kind() {
+        // Danh sách: vòng focus quanh **hàng hoạt động** (`list::active_row`), không quanh cả danh sách.
+        ElementKind::List | ElementKind::VirtualList(_) => {
+            list_ring(painter, layout, node, runtime)
+        }
+        ElementKind::RadioGroup(spec) => radio_ring(painter, nodes, (at, element), spec.current()),
+        _ => focus_ring(painter, ctx, element, parent_clip(nodes, node)),
+    }
 }
 
 /// Vùng clip của cha (không tính vùng của chính nút): vòng focus của một `ScrollView` nằm ngoài rect của

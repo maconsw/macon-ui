@@ -312,11 +312,14 @@ impl Legacy {
             && let Some(entry) = self.states.get_mut(&old)
         {
             entry.1.focused = false;
+            entry.1.focus_visible = false;
         }
         if let Some(new) = &id
             && let Some(entry) = self.states.get_mut(new)
         {
             entry.1.focused = true;
+            // Mô hình không có input con trỏ: vòng focus luôn hiện.
+            entry.1.focus_visible = true;
         }
         self.focus = id;
         true

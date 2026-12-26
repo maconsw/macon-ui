@@ -69,6 +69,7 @@
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | no bit (see the note below) |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
 //! | `WidgetState.focused` | `PAINT` (node; focus ring segment per rule 4) |
+//! | `WidgetState.focus_visible` | `PAINT` (whether that focus ring is drawn) |
 //! | `WidgetState.hover_part` | `PAINT` (hover layer and close button of the tab under the pointer; layout does not read it) |
 //! | `TabBar`: tab count, keys or tab order changed; `min_width`, `max_width` | `LAYOUT \| PAINT` (geometry of the tabs inside the node changes; not `STRUCTURE`: tabs have no `WidgetId` of their own) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (including the badge), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (tab width does not depend on label or badge) |
@@ -1602,6 +1603,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         area_caret: old_area_caret,
         split_sizes: old_split,
         drop_preview: old_preview,
+        focus_visible: old_focus_visible,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
@@ -1616,6 +1618,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         area_caret: new_area_caret,
         split_sizes: new_split,
         drop_preview: new_preview,
+        focus_visible: new_focus_visible,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
@@ -1634,6 +1637,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_scroll_y != new_scroll_y
         || old_area_caret != new_area_caret
         || old_preview != new_preview
+        || old_focus_visible != new_focus_visible
     {
         bits |= Invalidation::PAINT;
     }
@@ -2341,7 +2345,7 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 12] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 13] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
@@ -2355,6 +2359,7 @@ mod tests {
             area_caret: _,
             split_sizes: _,
             drop_preview: _,
+            focus_visible: _,
         } = state;
         [
             "state.scroll_offset",
@@ -2369,6 +2374,7 @@ mod tests {
             "state.area_caret",
             "state.split_sizes",
             "state.drop_preview",
+            "state.focus_visible",
         ]
     }
 
@@ -4025,6 +4031,7 @@ mod tests {
             area_caret: crate::widgets::text_area::AreaCaret::default(),
             split_sizes: None,
             drop_preview: None,
+            focus_visible: false,
         }
     }
 
@@ -4089,6 +4096,16 @@ mod tests {
             // Focus chỉ đổi vòng focus (vẽ), không đổi hình học.
             ("state.focused", base(), st(0.0, false, false, true), PAINT),
             ("state.focused", st(0.0, false, false, true), base(), PAINT),
+            // Vòng focus hiện hay tắt mà focus đứng yên.
+            (
+                "state.focus_visible",
+                st(0.0, false, false, true),
+                WidgetState {
+                    focus_visible: true,
+                    ..st(0.0, false, false, true)
+                },
+                PAINT,
+            ),
             // Focus cùng hover/press đổi trong một lần: vẫn chỉ `PAINT`.
             (
                 "state.focused",

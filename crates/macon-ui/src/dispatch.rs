@@ -8,6 +8,17 @@
 //! - mọi `match` trên `Key`, `NamedKey`, `PlatformEvent` đều có nhánh `_`;
 //! - không dựng `Modifiers { .. }` bằng literal.
 //!
+//! # Vòng focus
+//!
+//! Vòng focus chỉ vẽ khi focus đến từ bàn phím (#150). Hai dữ kiện ở `UiRuntime`: cách nhập gần nhất ([`note_input_method`]) và
+//! `WidgetState::focus_visible` của widget đang focus.
+//! - Focus đổi, bằng bất kỳ đường nào (Tab, nhấp, `UiCx::focus`, modal mở hay đóng): hiện khi cách nhập gần nhất là bàn phím.
+//!   Chưa có input nào thì coi như bàn phím.
+//! - Nhấn một nút con trỏ: tắt ngay, kể cả khi focus đứng yên. Rê và lăn thì không, trừ rê trên mục menu ([`hover_menu_item`]).
+//! - Focus đứng yên mà bấm phím điều hướng ([`reveals_focus`]) hay phím mà widget dùng ([`key_action`]): bật. Gõ chữ, phím tắt,
+//!   Esc, phím bổ trợ, và phím mà widget giữ cho mình rồi chuyển tiếp cho app thì không.
+//! - Ô nhập văn bản, `ControlTokens::focus_ring_always` và `Element::focus_ring` do `crate::paint` xét khi vẽ.
+//!
 //! # Thứ tự xử lý phím
 //!
 //! Đích của mọi phím đang giữ, chữ đi kèm lần nhấn và yêu cầu focus đang chờ nằm trong **một** máy trạng thái,
@@ -1370,7 +1381,12 @@ pub(crate) fn sync_pointer_position<Msg>(env: &mut Env<'_, Msg>, event: &Platfor
         _ => {}
     }
     match event {
-        PlatformEvent::PointerMoved { position } => env.input.pointer = Some(*position),
+        PlatformEvent::PointerMoved { position } => {
+            if env.input.pointer != Some(*position) {
+                hover_menu_item(env, *position);
+            }
+            env.input.pointer = Some(*position);
+        }
         PlatformEvent::PointerButton { position, .. } | PlatformEvent::Scroll { position, .. }
             if env.input.pointer != Some(*position) =>
         {
@@ -1495,6 +1511,62 @@ pub(crate) enum PointerTo {
 // ---------------------------------------------------------------------------------------------
 // Focus
 // ---------------------------------------------------------------------------------------------
+
+/// Ghi lại cách nhập của `event` (mục "Vòng focus" ở `//!`): nhấn nút con trỏ bất kỳ là dùng con trỏ và tắt vòng focus ngay, kể
+/// cả khi focus không đổi; nhấn hay lặp phím là dùng bàn phím. Phím khoá và phím không nhận ra (phím bổ trợ đứng một mình tới ở
+/// dạng đó) không tính. Chạy trước mọi callback của app và trước khi định tuyến.
+pub(crate) fn note_input_method<Msg>(env: &mut Env<'_, Msg>, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::PointerButton {
+            state: ButtonState::Pressed,
+            ..
+        } => {
+            env.runtime.set_pointer_last(true);
+            show_focus_ring(env, false);
+        }
+        PlatformEvent::Key {
+            key,
+            state: ButtonState::Pressed,
+            ..
+        } if !matches!(
+            key,
+            Key::Unidentified
+                | Key::Named(NamedKey::CapsLock | NamedKey::NumLock | NamedKey::ScrollLock)
+        ) =>
+        {
+            env.runtime.set_pointer_last(false);
+        }
+        _ => {}
+    }
+}
+
+/// Bật hay tắt vòng focus của widget đang focus, xin khung nếu có đổi.
+fn show_focus_ring<Msg>(env: &mut Env<'_, Msg>, yes: bool) {
+    if env.runtime.show_focus_ring(yes) {
+        env.host.request_redraw();
+    }
+}
+
+/// Phím điều hướng làm vòng focus hiện ra ở chỗ focus đang đứng: Tab, mũi tên, Home/End, PageUp/PageDown, không kèm
+/// Ctrl/Alt/Logo. Widget đang focus giữ phím đó cho mình (`KeyCapture`: terminal) thì phím là chữ gõ của nó, không tính.
+fn reveals_focus<Msg>(env: &Env<'_, Msg>, key: &Key, modifiers: Modifiers) -> bool {
+    is_plain(modifiers)
+        && matches!(
+            key,
+            Key::Named(
+                NamedKey::Tab
+                    | NamedKey::ArrowUp
+                    | NamedKey::ArrowDown
+                    | NamedKey::ArrowLeft
+                    | NamedKey::ArrowRight
+                    | NamedKey::Home
+                    | NamedKey::End
+                    | NamedKey::PageUp
+                    | NamedKey::PageDown
+            )
+        )
+        && focused_node(env.index, env.runtime).is_some_and(|node| !node.capture.holds(key))
+}
 
 /// Đặt focus và xin khung nếu có đổi (vòng focus đổi chỗ). `true` nếu có đổi.
 pub(crate) fn apply_focus(
@@ -1725,6 +1797,36 @@ fn set_pressed(runtime: &mut UiRuntime, id: &WidgetId, pressed: bool) -> bool {
         }
         _ => false,
     }
+}
+
+/// Con trỏ vừa dời tới `position` trên một mục chọn được của menu đang focus: mục đó thành mục hoạt động và vòng focus nhường nền
+/// hover, nên Enter luôn chọn đúng mục đang sáng. Chỉ khi con trỏ thật sự dời (menu mở hay cuộn dưới con trỏ đứng yên thì không)
+/// và không có nút nào đang giữ. Danh sách thường không đổi gì: ở đó hover không phải chọn.
+fn hover_menu_item<Msg>(env: &mut Env<'_, Msg>, position: Point) {
+    let index = env.index;
+    let Some(list) = focused_node(index, env.runtime)
+        .filter(|node| matches!(node.behavior, Behavior::List(None)))
+    else {
+        return;
+    };
+    if env.runtime.capture().owner().is_some() {
+        return;
+    }
+    let PointerTarget::Widget(row) = pointer_target(index, position) else {
+        return;
+    };
+    let Behavior::ListEntry(facts) = &row.behavior else {
+        return;
+    };
+    // Chỉ mục của `Menu` có chữ đầu.
+    if facts.initial.is_none() || index.list_of(row).is_none_or(|of| of.id != list.id) {
+        return;
+    }
+    let at = index.position(&row.id).map_or(0, |i| index.ordinals[i]);
+    if set_active_row(env.runtime, &list.id, Some((at, facts.key.clone()))) {
+        env.host.request_redraw();
+    }
+    show_focus_ring(env, false);
 }
 
 /// Đưa hover, trạng thái nhấn của chủ capture và hình con trỏ về khớp vị trí con trỏ lúc này. `true` nếu
@@ -3268,12 +3370,14 @@ fn key_action<Msg: Clone>(
     if matches!(node.behavior, Behavior::List(None))
         && let Some(letter) = list::typed_letter(key, &modifiers)
     {
+        show_focus_ring(env, true);
         list_jump(env, node, letter);
         return Some(Vec::new());
     }
     if !handles_key(node, key, modifiers) {
         return None;
     }
+    show_focus_ring(env, true);
     Some(match &node.behavior {
         Behavior::TabBar(bar) => match bar.key(key, &modifiers) {
             TabResponse::Select { msg, .. } | TabResponse::Close { msg, .. } => vec![msg],
@@ -3339,6 +3443,9 @@ pub(crate) fn key_pressed<Msg: Clone>(
     modifiers: Modifiers,
     repeat: bool,
 ) -> Routed<Msg> {
+    if reveals_focus(env, key, modifiers) {
+        show_focus_ring(env, true);
+    }
     if repeat {
         let dest = env.input.keyboard.route_of(physical, key);
         let routed = route_key_repeat(env, key, modifiers, &dest);
@@ -3396,6 +3503,7 @@ fn route_key_press<Msg: Clone>(
     if let Some(node) = focused
         && let Some(messages) = dock::key(env, node, key, modifiers)
     {
+        show_focus_ring(env, true);
         return (KeyDest::Widget(node.id.clone()), Routed::messages(messages));
     }
     // 1.5: hành động mặc định của widget đang focus (nút: Enter).

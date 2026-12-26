@@ -673,6 +673,19 @@ impl<Msg> Element<Msg> {
     /// nodes never receive focus either, not even with `.focusable(true)`: they are focus scopes rather than a stop;
     /// focus goes to a widget inside the content (see [`Modal`](crate::widgets::modal::Modal)).
     ///
+    /// # Focus ring
+    /// The ring is drawn when the focus comes from the keyboard, not after a mouse click or a touch:
+    /// - focus that moves (Tab, a click, [`UiCx::focus`](crate::app::UiCx::focus), a modal or menu that opens or closes)
+    ///   shows the ring if the last input was a key press, and before any input;
+    /// - pressing a mouse button hides it; Tab, the arrow keys, Home, End, PageUp and PageDown, and any key the widget
+    ///   itself acts on, show it again. Typing, shortcuts, Escape, modifier keys, and keys kept by
+    ///   [`key_capture`](Self::key_capture) do not;
+    /// - text inputs and text areas always show it while they have the focus;
+    /// - moving the pointer onto an item of an open menu makes that item the active one, without a ring.
+    ///
+    /// [`ControlTokens::focus_ring_always`](crate::themes::ControlTokens::focus_ring_always) draws the ring for every
+    /// focused widget. The ring disappears while the window does not have the focus.
+    ///
     /// Focus follows the [`WidgetId`](crate::id::WidgetId): focusable widgets should have `with_key`. Without a key the
     /// id is the position in the parent, so inserting an unkeyed sibling before it makes the id slide and focus
     /// silently moves to another widget of the same kind.
