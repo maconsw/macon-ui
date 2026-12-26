@@ -23,6 +23,7 @@ Platforms checked so far, and how far:
 - Linux and Windows: CI builds the workspace, runs clippy and runs the test suite on `ubuntu-latest` and `windows-latest`. Tests that need a GPU adapter or system fonts print `SKIPPED` and pass when none is found, unless `MACON_REQUIRE_GPU=1` is set. Two exceptions: the clipboard tests on the engine's headless loop in `tests/clipboard.rs`, `copy_and_paste_go_through_the_real_engine_loop` and `handle_then_post_in_one_engine_event_share_one_answer`, fail when no system font is found, whatever `MACON_REQUIRE_GPU` says, so the suite needs system fonts to pass.
 - Linux with a software GPU: a CI job runs the suite on lavapipe with `MACON_REQUIRE_GPU=1`, including the offscreen rendering tests (`offscreen_*`), and fails if any test is skipped.
 - Real windows: the examples `hello`, `focus_demo`, `form`, `checkbox`, `menu`, `split`, `dock`, `table`, `custom_header` and `canvas_grid` open a window. CI only compiles them. The table and the dock were checked by hand on Windows 11 at commit `8e580d9` (steps and results in [`changes/U-TABLES-DOCK-MANUAL.md`](changes/U-TABLES-DOCK-MANUAL.md)); no other manual check is recorded in this repository. Input method editors (Telex, Unikey, Japanese IME) were tested only with simulated events, not with a real IME.
+- Web (`wasm32-unknown-unknown`): CI only type-checks the library. The tests and examples are not built for this target, and nothing has been run in a browser.
 - macOS: **not** checked.
 
 ## Use it from git
@@ -211,6 +212,8 @@ The commands of the CI jobs `check` and `boundaries` (see [`.github/workflows/ci
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check --workspace --locked
+# needs: rustup target add wasm32-unknown-unknown
+cargo check -p macon-ui --target wasm32-unknown-unknown --locked
 cargo test --workspace --locked
 python -m unittest discover -s tools -p "test_*.py"
 python tools/check_boundaries.py
