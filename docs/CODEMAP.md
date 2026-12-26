@@ -119,7 +119,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:372`), `CachedMeasureCaret` (`src/widgets/text_input.rs:549`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:169`, `pub(crate)`)
   - `fn`: `cancel` L171, `arm` L173
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:2123`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:2132`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:658`, `pub(crate)`)
   - `fn`: `caret_stops` L660, `text_width` L662
   - Cài đặt: `HostRows` (`src/app.rs:632`)
@@ -421,25 +421,25 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
   - `src/dispatch/tooltip.rs`: Chú thích ([`Element::tooltip`](crate::components::Element::tooltip)): phần tử nào, và lúc nào thì hiện. Hợp đồng cho app ở `//!` của [`crate::widgets::tooltip`]; chỗ đặt và phần vẽ cũng ở đó.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1404, `InputIndex` L663, `InputNode` L551, `InputState` L1170, `PendingSizes` L3926, `Routed` L1423, `UiTimers` L2022
-  - enum: `Behavior` L438, `CanvasInput` L1490, `PointerTo` L1505
-  - fn: `apply_focus` L1577, `apply_focus_visible` L1595, `area_frames` L4455, `blinking_text_input` L4280, `canvas_ime` L4041, `commit_hover` L2414, `deliver_input` L4142, `end_changes` L2908, `event_started` L1353, `focused_text_input` L4288, `frame_committed` L2680, `host_replaced` L1305, `ime_to_focused` L3740, `is_active_row` L931, `key_handled_by_app` L3486, `key_pressed` L3504, `key_released` L3713, `key_target_in_scope` L3599, `next_transition` L3981, `note_input_method` L1523, `pointer_button` L1941, `pointer_left` L1930, `pointer_moved` L1913, `report_ime_area` L4093, `scroll` L2951, `settle_active` L2863, `settle_capture` L2650, `settle_focus` L1617, `settle_overlays` L1685, `settle_tabs` L2571, `sync_pointer` L1843, `sync_pointer_position` L1371, `sync_text_values` L4383, `take_canvas_input` L4109, `text_area_of` L4238, `text_frames` L4416, `text_input` L3728, `text_input_event` L4306, `text_input_of` L4212, `transitions_pending` L4073, `window_focus_lost` L2636
+  - struct: `Env` L1413, `InputIndex` L661, `InputNode` L551, `InputState` L1179, `PendingSizes` L3933, `Routed` L1432, `UiTimers` L2031
+  - enum: `Behavior` L438, `CanvasInput` L1499, `PointerTo` L1514
+  - fn: `apply_focus` L1586, `apply_focus_visible` L1604, `area_frames` L4462, `blinking_text_input` L4287, `canvas_ime` L4048, `commit_hover` L2423, `deliver_input` L4149, `end_changes` L2917, `event_started` L1362, `focused_text_input` L4295, `frame_committed` L2689, `host_replaced` L1314, `ime_to_focused` L3747, `is_active_row` L939, `key_handled_by_app` L3493, `key_pressed` L3511, `key_released` L3720, `key_target_in_scope` L3606, `next_transition` L3988, `note_input_method` L1532, `pointer_button` L1950, `pointer_left` L1939, `pointer_moved` L1922, `report_ime_area` L4100, `scroll` L2958, `settle_active` L2872, `settle_capture` L2659, `settle_focus` L1626, `settle_overlays` L1694, `settle_tabs` L2580, `sync_pointer` L1852, `sync_pointer_position` L1380, `sync_text_values` L4390, `take_canvas_input` L4116, `text_area_of` L4245, `text_frames` L4423, `text_input` L3735, `text_input_event` L4313, `text_input_of` L4219, `transitions_pending` L4080, `window_focus_lost` L2645
   - const: `DOUBLE_CLICK` L426
   - mod: `dock` L419, `split` L422, `tooltip` L423
 - Phương thức (`impl Type`):
-  - `InputIndex` (`src/dispatch.rs:694`): `build` L697
-  - `InputIndex` (`src/dispatch.rs:936`): `list_rows` L961, `parent_slot` L966, `node` L971, `hit` L1053, `interactive_ids` L1073, `effective_hit_rect` L1085, `splitter_axis` L1090
-  - `InputState` (`src/dispatch.rs:1338`): `view_applied` L1340, `modifiers_changed` L1346
-  - `UiTimers` (`src/dispatch.rs:2029`): `cancel` L2032, `cancel_click` L2039, `arm_click` L2046, `take_cancelled` L2051, `take_click` L2056, `take_tab_scroll` L2074, `take_tooltip` L2092, `clear` L2097, `click_len` L2106 (test-only), `cancelled` L2112 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3931`): `new` L3932
+  - `InputIndex` (`src/dispatch.rs:696`): `build` L699
+  - `InputIndex` (`src/dispatch.rs:944`): `list_rows` L970, `parent_slot` L975, `node` L980, `hit` L1062, `interactive_ids` L1082, `effective_hit_rect` L1094, `splitter_axis` L1099
+  - `InputState` (`src/dispatch.rs:1347`): `view_applied` L1349, `modifiers_changed` L1355
+  - `UiTimers` (`src/dispatch.rs:2038`): `cancel` L2041, `cancel_click` L2048, `arm_click` L2055, `take_cancelled` L2060, `take_click` L2065, `take_tab_scroll` L2083, `take_tooltip` L2101, `clear` L2106, `click_len` L2115 (test-only), `cancelled` L2121 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3938`): `new` L3939
   - `Sent` (`src/dispatch/sent.rs:13`): `get` L14, `set` L21, `clear` L28
   - `SliderDrag` (`src/dispatch/slider.rs:37`): `holds` L39
   - `SplitState` (`src/dispatch/split.rs:48`): `holds` L50
   - `Tooltip` (`src/dispatch/tooltip.rs:55`): `focused` L57, `fired` L67
 - `impl Trait for Type`:
-  - `Default for InputIndex` (`src/dispatch.rs:680`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1311`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:2123`): `cancel`, `arm`
+  - `Default for InputIndex` (`src/dispatch.rs:681`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1320`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:2132`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 9

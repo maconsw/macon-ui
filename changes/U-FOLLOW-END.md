@@ -41,13 +41,19 @@ Nút đó gọi `cx.scroll_to_end(&chat_id)`. Danh sách (`list`, `virtual_list`
 - **Báo bằng thông điệp**, không phải hàm đọc ở `UiCx`: `view` không có `UiCx`, và app cần được dựng lại đúng lúc nút phải hiện hay ẩn.
 - **Mọi vùng cuộn đều ghi nhận đã rời cuối hay chưa**, nên bật `follow_end` giữa chừng không kéo người đang đọc.
 
+## Thời gian
+
+Đo tạm trên home1, `--release`, host giả, cây 10.000 nhãn: việc báo `on_end_change` tốn 41 µs mỗi khung khi duyệt cả cây, còn 0,2 µs
+khi `InputIndex::end_reports` ghi sẵn các vùng có đăng ký. Khung tĩnh khoảng 0,8 ms, khung thêm một hàng khoảng 25 ms; bám hay không
+bám chênh nhau không quá khoảng 2 % ở cỡ cây này.
+
 ## Giới hạn đã biết
 
 - Nội dung chèn hay đổi cỡ **phía trên** chỗ đang đọc (nạp tin cũ) vẫn đẩy chỗ đang đọc đi. Không thuộc #157.
 - `scroll_into_view` tới một tin cao hơn vùng nhìn căn theo đỉnh tin, nên cũng làm thôi bám.
 - Nhảy về cuối là tức thì, không có chuyển động.
 - Thông điệp của `on_end_change` tới sau khi khung đã vẽ, nên nút hiện chậm một khung.
-- Chỉ thử bằng sự kiện giả, chưa thử trên cửa sổ thật hay touchpad thật. Chưa đo thời gian.
+- Chỉ thử bằng sự kiện giả, chưa thử trên cửa sổ thật hay touchpad thật.
 
 ## Kiểm
 
