@@ -87,6 +87,7 @@
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; switching between header and item | `PAINT` (rows have the fixed height `controls.list_row_height` and layout does not read the text, so never `LAYOUT`) |
 //! | `Element::tooltip` | no bit in `classify`: it is painted only while shown, and `UiApp::seal_invalidation` marks `PAINT` on the element when the painted tooltip box changes |
 //! | a `Select`'s button: the `Element`'s "↓ activates" flag | no bit (only dispatch reads it) |
+//! | `Element::on_end_change` | no bit (only read after a frame, to report the end of a scroll region) |
 //! | `Element::on_context_menu` (and that of `ListItem`, `TableRow`) | no bit (only dispatch reads it) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (different `Msg` value, including `Some` ↔ `None`) | no bit (only used when routing input; does not change appearance or hit area) |
 //! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); switching between `Cells` and another row kind | `PAINT` |
@@ -128,6 +129,7 @@
 //! | `WidgetState.drop_preview` | `PAINT` (preview of a tab drag, painted on the `dock` node after all its descendants) |
 //! | `WidgetState.split_sizes` | `LAYOUT` (temporary pane sizes while dragging). On a `dock` divider (temporary ratio): also `LAYOUT` on the `dock` node (rule 1) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (moves children **and** is paint input of the node itself: the tab strip of `TabBar` scrolls horizontally by it, without changing the node's `rect`, so rule 3 does not catch it) |
+//! | `WidgetState.end` | no bit (layout reads it only to choose the offset, and that offset is written to `scroll_offset` in the same frame) |
 //! | theme | `LAYOUT \| PAINT` on the whole tree |
 //! | viewport | `LAYOUT` on the whole tree |
 //! | `scale_factor` | `LAYOUT \| PAINT` on the whole tree (see the note below) |
@@ -1378,6 +1380,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         gap: old_gap,
         align: old_align,
         justify: old_justify,
+        follow_end: old_follow,
     } = old;
     let LayoutProps {
         width: new_width,
@@ -1388,6 +1391,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         gap: new_gap,
         align: new_align,
         justify: new_justify,
+        follow_end: new_follow,
     } = new;
     if old_width != new_width
         || old_height != new_height
@@ -1397,6 +1401,7 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
         || old_gap != new_gap
         || old_align != new_align
         || old_justify != new_justify
+        || old_follow != new_follow
     {
         Invalidation::LAYOUT
     } else {
@@ -1613,6 +1618,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         split_sizes: old_split,
         drop_preview: old_preview,
         focus_visible: old_focus_visible,
+        // Chỉ đổi khung qua `scroll_offset`: `scroll::sync_offsets` ghi độ lệch đã bám cuối trong cùng khung.
+        end: _,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
@@ -1628,6 +1635,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         split_sizes: new_split,
         drop_preview: new_preview,
         focus_visible: new_focus_visible,
+        end: _,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
@@ -1666,6 +1674,7 @@ mod tests {
     use crate::layouts::{Align, Insets, Justify, Length};
     use crate::text_edit::TextEditState;
     use crate::themes::ColorRole;
+    use crate::widget_state::scroll::EndState;
     use crate::widgets::popup::Popup;
     use crate::widgets::radio::RadioGroup;
     use crate::widgets::tabs::StatusBadge;
@@ -2318,7 +2327,7 @@ mod tests {
         ]
     }
 
-    fn layout_fields(layout: &LayoutProps) -> [&'static str; 8] {
+    fn layout_fields(layout: &LayoutProps) -> [&'static str; 9] {
         let LayoutProps {
             width: _,
             height: _,
@@ -2328,6 +2337,7 @@ mod tests {
             gap: _,
             align: _,
             justify: _,
+            follow_end: _,
         } = layout;
         [
             "layout.width",
@@ -2338,6 +2348,7 @@ mod tests {
             "layout.gap",
             "layout.align",
             "layout.justify",
+            "layout.follow_end",
         ]
     }
 
@@ -2356,7 +2367,7 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 13] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 14] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
@@ -2371,6 +2382,7 @@ mod tests {
             split_sizes: _,
             drop_preview: _,
             focus_visible: _,
+            end: _,
         } = state;
         [
             "state.scroll_offset",
@@ -2386,6 +2398,7 @@ mod tests {
             "state.split_sizes",
             "state.drop_preview",
             "state.focus_visible",
+            "state.end",
         ]
     }
 
@@ -3116,6 +3129,12 @@ mod tests {
                 "layout.justify",
                 base(),
                 base().justify(Justify::End),
+                LAYOUT,
+            ),
+            row(
+                "layout.follow_end",
+                El::scroll_view(vec![]),
+                El::scroll_view(vec![]).follow_end(true),
                 LAYOUT,
             ),
         ]
@@ -4057,6 +4076,7 @@ mod tests {
             split_sizes: None,
             drop_preview: None,
             focus_visible: false,
+            end: EndState::default(),
         }
     }
 
@@ -4096,6 +4116,18 @@ mod tests {
     fn state_rows() -> Vec<(&'static str, WidgetState, WidgetState, Invalidation)> {
         let base = || st(0.0, false, false, false);
         vec![
+            (
+                "state.end",
+                base(),
+                WidgetState {
+                    end: EndState {
+                        away: true,
+                        reported: Some(true),
+                    },
+                    ..base()
+                },
+                NONE,
+            ),
             (
                 "state.scroll_offset",
                 base(),

@@ -34,7 +34,7 @@ use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, cla
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
-use crate::widget_state::scroll::{PendingScroll, ScrollIntent};
+use crate::widget_state::scroll::{EndState, PendingScroll, ScrollIntent};
 use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use std::collections::HashSet;
 use std::fmt;
@@ -1277,6 +1277,40 @@ impl UiRuntime {
         }
         entry.state.scroll_offset = offset;
         self.relayout = true;
+        true
+    }
+
+    /// Vị trí so với cuối của vùng cuộn `id` (mặc định nếu không có trong runtime).
+    pub(crate) fn end(&self, id: &WidgetId) -> EndState {
+        self.node(id)
+            .map_or_else(EndState::default, |n| n.state.end)
+    }
+
+    /// Đặt vị trí so với cuối của vùng cuộn `id`. Không xin layout: `away` chỉ đổi cùng độ lệch hay ngay trong một khung.
+    pub(crate) fn set_end(&mut self, id: &WidgetId, end: EndState) {
+        if self.end(id) != end
+            && let Some(entry) = self.node_mut(id)
+        {
+            entry.state.end = end;
+        }
+    }
+
+    /// `UiCx::scroll_to_end`: đưa vùng cuộn `id` về cuối ở lượt layout kế tiếp (độ lệch vô cực, layout kẹp về cuối của nội
+    /// dung lúc đó) và cho nó bám cuối lại. `false` nếu `id` không phải vùng cuộn.
+    pub(crate) fn scroll_to_end(&mut self, id: &WidgetId) -> bool {
+        let scrolls = |tag| matches!(tag, "scroll_view" | "scroll_row");
+        if !self.node(id).is_some_and(|n| scrolls(n.tag)) {
+            return false;
+        }
+        self.scroll_intent(ScrollIntent::ScrollToEnd);
+        self.set_scroll_offset(id, f32::INFINITY);
+        self.set_end(
+            id,
+            EndState {
+                away: false,
+                ..self.end(id)
+            },
+        );
         true
     }
 

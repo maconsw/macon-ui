@@ -163,6 +163,9 @@ pub struct LayoutProps {
     pub align: Align,
     /// Distribution of children along the main axis.
     pub justify: Justify,
+    /// Scroll areas only: stay at the end while the content grows (see
+    /// [`Element::follow_end`](crate::components::Element::follow_end)).
+    pub follow_end: bool,
 }
 
 impl Default for LayoutProps {
@@ -176,6 +179,7 @@ impl Default for LayoutProps {
             gap: 0.0,
             align: Align::Start,
             justify: Justify::Start,
+            follow_end: false,
         }
     }
 }

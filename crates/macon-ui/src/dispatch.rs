@@ -404,7 +404,7 @@ use crate::shortcuts::KeyChord;
 use crate::text_edit::Preedit;
 use crate::themes::Theme;
 use crate::widget_state::canvas::{ClickStep, ClickTimers, CountOn, Life};
-use crate::widget_state::scroll::ScrollIntent;
+use crate::widget_state::scroll::{EndState, ScrollIntent};
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, ime_area_absolute, translate};
 use crate::widgets::list::{self, EntryFacts, ListKey, RowSource};
 use crate::widgets::scroll;
@@ -671,6 +671,9 @@ pub(crate) struct InputIndex<Msg> {
     /// Thứ tự của mỗi nút trong các con của cha nó (gốc: 0): cùng `parent`, cho đường từ gốc tới một hàng
     /// ([`InputIndex::parent_slot`]).
     ordinals: Vec<usize>,
+    /// Vùng cuộn có đăng ký `Element::on_end_change` (chỉ số trong `nodes`, tăng dần): [`end_changes`] chạy ở mọi khung nên không
+    /// duyệt cả cây.
+    end_reports: Vec<(usize, Callback<bool, Msg>)>,
     /// Có nút nào mang chú thích không: không thì [`tooltip::sync`] không tìm gì.
     has_tooltips: bool,
 }
@@ -684,6 +687,7 @@ impl<Msg> Default for InputIndex<Msg> {
             scope: None,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            end_reports: Vec::new(),
             has_tooltips: false,
         }
     }
@@ -708,6 +712,7 @@ impl<Msg: Clone> InputIndex<Msg> {
         // của nó và cuộn nó ra (ui#86).
         let mut voids: Vec<Option<(Rect, bool)>> = Vec::with_capacity(nodes.capacity());
         let mut list_rows = Vec::new();
+        let mut end_reports = Vec::new();
         // `kids[p]`: số con của nút `p` đã gặp (thứ tự của con kế tiếp).
         let mut kids: Vec<usize> = Vec::with_capacity(nodes.capacity());
         let mut ordinals: Vec<usize> = Vec::with_capacity(nodes.capacity());
@@ -776,6 +781,11 @@ impl<Msg: Clone> InputIndex<Msg> {
             let behavior = behavior_of(element.kind(), element.style_props());
             if painted && matches!(behavior, Behavior::ListEntry(_)) {
                 list_rows.push(i);
+            }
+            if scroll.is_some()
+                && let Some(report) = element.end_change()
+            {
+                end_reports.push((i, report.clone()));
             }
             // Hậu duệ của modal không có vùng (`void`) chỉ cuộn ra được khi chính modal cuộn ra được. `layout` cùng thứ tự
             // duyệt trước với cây.
@@ -875,6 +885,7 @@ impl<Msg: Clone> InputIndex<Msg> {
         Self {
             list_rows,
             ordinals,
+            end_reports,
             ..Self::with_scope(nodes, scope)
         }
     }
@@ -949,6 +960,7 @@ impl<Msg> InputIndex<Msg> {
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            end_reports: Vec::new(),
             has_tooltips,
         }
     }
@@ -2888,13 +2900,32 @@ fn scroll_to<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, offset: f32) ->
     if offset.is_nan() {
         return false;
     }
-    let changed = env
-        .runtime
-        .set_scroll_offset(&node.id, offset.clamp(0.0, info.max_offset));
+    let max = info.max_offset;
+    let from = stored_offset(env.runtime, &node.id).clamp(0.0, max);
+    let to = offset.clamp(0.0, max);
+    let changed = env.runtime.set_scroll_offset(&node.id, to);
     if changed {
+        let end = env.runtime.end(&node.id).moved(from, to, max);
+        env.runtime.set_end(&node.id, end);
         env.host.request_redraw();
     }
     changed
+}
+
+/// Sau một khung: thông điệp `Element::on_end_change` của các vùng cuộn mà "đang ở cuối" khác lần báo trước (hay chưa báo lần
+/// nào), theo thứ tự cây, và ghi nhận là đã báo.
+pub(crate) fn end_changes<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) -> Vec<Msg> {
+    let mut messages = Vec::new();
+    for (at, report) in &index.end_reports {
+        let id = &index.nodes[*at].id;
+        let end = runtime.end(id);
+        let reported = Some(!end.away);
+        if end.reported != reported {
+            runtime.set_end(id, EndState { reported, ..end });
+            messages.push(report.call(!end.away));
+        }
+    }
+    messages
 }
 
 /// Cuộn `node` thêm `delta` dp (dương: xuống cuối nội dung) từ độ lệch hiện tại đã kẹp. `true` nếu có đổi.
@@ -4573,6 +4604,7 @@ mod tests {
             scope: Some(1..3),
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            end_reports: Vec::new(),
             has_tooltips: false,
         };
         assert_eq!(index.hit(Point::new(3.5, 3.5)).map(|n| &n.id), Some(&id(2)));
