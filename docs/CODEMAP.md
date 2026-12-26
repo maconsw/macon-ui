@@ -6,7 +6,7 @@ Macon UI: public API and component library. Applications only need `cargo add ma
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 99 tệp nguồn, 24 widget, 8 seam (trait), 538 `#[test]` trong `src/`, 82 tệp test tích hợp (1630 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 99 tệp nguồn, 24 widget, 8 seam (trait), 538 `#[test]` trong `src/`, 82 tệp test tích hợp (1632 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -191,7 +191,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock_drag.rs` (theo import; 31 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -356,7 +356,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -547,7 +547,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock_drag.rs` (theo import; 31 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -708,7 +708,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `examples_narrow.rs` (theo import; 2 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
@@ -894,7 +894,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `engine_contract.rs` (theo import; 50 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -1067,7 +1067,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `examples_narrow.rs` (theo import; 2 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -1350,7 +1350,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock_drag.rs` (theo import; 31 test)
   - `focus_ring_clip.rs` (theo import; 17 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -1509,7 +1509,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `click_timer_budget.rs` (theo import; 4 test)
   - `context_menu.rs` (theo import; 13 test)
   - `focus_visible.rs` (theo import; 30 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -1846,7 +1846,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `context_menu.rs` (theo import; 13 test)
-  - `follow_end.rs` (theo import; 23 test)
+  - `follow_end.rs` (theo import; 25 test)
   - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
   - `scroll_row.rs` (theo import; 17 test)

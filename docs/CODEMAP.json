@@ -991,7 +991,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -3126,7 +3126,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -5149,7 +5149,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -6417,7 +6417,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -7774,7 +7774,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -9415,7 +9415,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -12489,7 +12489,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -14001,7 +14001,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",
@@ -16016,7 +16016,7 @@
           {
             "file": "tests/follow_end.rs",
             "match": "import",
-            "tests": 23
+            "tests": 25
           },
           {
             "file": "tests/font_weight.rs",

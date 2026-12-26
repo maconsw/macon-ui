@@ -52,6 +52,7 @@ Nút đó gọi `cx.scroll_to_end(&chat_id)`. Danh sách (`list`, `virtual_list`
 ## Kiểm
 
 - `tests/follow_end.rs`: từng dòng của bảng trên, số lượt layout, thứ tự `scroll_to_end` với `scroll_into_view`, cuộn lên trước khung có nội
-  dung mới, `scroll_row`, danh sách ảo có node cho hàng cuối.
+  dung mới, `scroll_row`, danh sách ảo có node cho hàng cuối, hai vùng lồng nhau, lần cuộn bị bỏ vì
+  danh sách ảo trùng khoá.
 - `widget_state/scroll.rs`: luật "rời cuối, về cuối", hàng `ScrollToEnd` của bộ phân xử.
 - Hàng `layout.follow_end` và `state.end` trong bảng của `invalidation`.

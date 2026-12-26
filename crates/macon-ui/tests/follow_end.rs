@@ -38,6 +38,8 @@ enum Msg {
     RevealThenJump(usize),
     AtEnd(bool),
     Pressed,
+    /// Danh sách ảo: hàng này mang khoá của hàng liền sau (lỗi của app).
+    Clash(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -54,6 +56,7 @@ struct App {
     view: f32,
     follow: bool,
     key: &'static str,
+    clash: Option<usize>,
     /// Mọi lần `on_end_change` báo, theo thứ tự.
     seen: Vec<bool>,
     jumped: Vec<bool>,
@@ -67,6 +70,7 @@ fn app(rows: usize) -> App {
         view: VIEW,
         follow: true,
         key: "sv",
+        clash: None,
         seen: Vec::new(),
         jumped: Vec::new(),
     }
@@ -111,6 +115,7 @@ impl Ui for App {
             }
             Msg::AtEnd(yes) => self.seen.push(yes),
             Msg::Pressed => {}
+            Msg::Clash(i) => self.clash = Some(i),
         }
     }
 
@@ -118,6 +123,8 @@ impl Ui for App {
         let long = Length::Fixed(self.row);
         let row =
             |i: usize| Element::button(format!("row {i}"), Msg::Pressed).with_key(format!("r{i}"));
+        let clash = self.clash;
+        let name = move |i: usize| format!("r{}", if clash == Some(i) { i + 1 } else { i });
         let area = match self.body {
             Body::Column => Element::scroll_view(
                 (0..self.rows)
@@ -132,9 +139,9 @@ impl Ui for App {
             Body::Virtual => Element::scroll_view(vec![Element::virtual_list(VirtualList::new(
                 self.rows,
                 RowHeight::Fixed(self.row),
-                |i| format!("r{i}").into(),
-                |i| VirtualRow::Item {
-                    item: ListItem::new(format!("r{i}"), format!("row {i}"), Msg::Pressed),
+                move |i| name(i).into(),
+                move |i| VirtualRow::Item {
+                    item: ListItem::new(name(i), format!("row {i}"), Msg::Pressed),
                     header: None,
                 },
             ))]),
@@ -521,4 +528,72 @@ fn a_virtual_list_is_followed_with_its_last_rows_built() {
     let read = offset(&h);
     h.post([Msg::Add(500)]);
     assert_eq!(offset(&h), read);
+}
+
+/// Focus vào danh sách đòi cuộn về hàng hoạt động ở đầu, nhưng các hàng ở đó trùng khoá nên khung bỏ lần cuộn: vùng vẫn ở cuối và
+/// app không nghe báo rời cuối.
+#[test]
+fn a_reveal_undone_by_a_duplicate_key_keeps_following() {
+    let mut h = start(App {
+        body: Body::Virtual,
+        ..app(1000)
+    });
+    h.post([Msg::Clash(2)]);
+    h.press("Tab").press("Tab");
+    assert_ne!(h.focused(), Some(h.app().id()), "danh sách giữ focus");
+    assert_eq!(h.app().seen, [true]);
+    assert!(at_end(&h));
+    assert!(h.ui_app().last_error().is_some(), "đã gặp khoá trùng");
+}
+
+/// Vùng lồng nhau: mỗi vùng tự giữ vị trí so với cuối của nó.
+#[test]
+fn nested_areas_follow_their_own_ends() {
+    struct Nested(usize);
+    impl Ui for Nested {
+        type Msg = ();
+        fn update(&mut self, (): ()) {
+            self.0 += 1;
+        }
+        fn view(&self) -> Element<()> {
+            let block = |height| Element::column(vec![]).height(Length::Fixed(height));
+            let area = |key: &'static str, height, children| {
+                Element::scroll_view(children)
+                    .with_key(key)
+                    .width(Length::Fixed(200.0))
+                    .height(Length::Fixed(height))
+                    .follow_end(true)
+            };
+            let grown = ROW * self.0 as f32;
+            let inner = area("inner", 100.0, vec![block(360.0 + grown)]);
+            let outer = vec![block(100.0), inner, block(grown)];
+            Element::column(vec![area("outer", 150.0, outer)])
+        }
+    }
+    let offsets = |h: &Harness<Nested>| {
+        ["inner", "outer"].map(|key| {
+            let mut nodes = h.layout().nodes().iter();
+            let area = nodes.find(|node| node.id == key_id(key));
+            area.and_then(|node| node.scroll).expect("vùng cuộn").offset
+        })
+    };
+    fn key_id(key: &str) -> WidgetId {
+        let outer = WidgetId::from_keys(["outer"]);
+        if key == "outer" {
+            outer
+        } else {
+            outer.keyed_child("inner".into())
+        }
+    }
+    let mut h = Harness::new(Nested(1), VIEWPORT);
+    assert_eq!(offsets(&h), [300.0, 90.0]);
+    // Rời cuối vùng trong: vùng ngoài vẫn bám.
+    h.send(points(50.0)).post([()]);
+    assert_eq!(offsets(&h), [250.0, 130.0]);
+    // Vùng trong hết đường lùi thì vùng ngoài nhận con lăn và thôi bám.
+    h.send(points(1000.0)).send(points(30.0)).post([()]);
+    assert_eq!(offsets(&h), [0.0, 100.0]);
+    // Về cuối vùng trong không làm vùng ngoài bám lại.
+    h.send(points(-1000.0)).post([()]);
+    assert_eq!(offsets(&h), [420.0, 100.0]);
 }
